@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { KELVIN_PRESETS } from './lighting'
 import LabScene from './LabScene'
@@ -315,10 +315,17 @@ function BudgetForm() {
   const [nome, setNome] = useState('')
   const [telefone, setTelefone] = useState('')
   const [revisao, setRevisao] = useState(false)
+  const [erro, setErro] = useState('')
+  // Anti-robô: campo-isca invisível (pessoas não preenchem) e tempo mínimo de preenchimento.
+  const [isca, setIsca] = useState('')
+  const abertoEm = useRef(Date.now())
+  const digitos = telefone.replace(/\D/g, '')
+  const telefoneOk = digitos.length === 10 || digitos.length === 11 || ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55'))
 
   const mensagem = [
     'Olá! Gostaria de solicitar um orçamento.',
     nome && `Nome: ${nome}`,
+    telefone && `Telefone: ${telefone}`,
     `Tipo: ${tipo}`,
     `Serviço: ${servico}`,
     regiao && `Localização: ${regiao}`,
@@ -352,26 +359,32 @@ function BudgetForm() {
         </div>
 
         <form
-          className="grid gap-5 rounded-card border border-border bg-surface/50 p-6 md:grid-cols-2 md:p-8"
+          className="relative grid gap-5 rounded-card border border-border bg-surface/50 p-6 md:grid-cols-2 md:p-8"
           onSubmit={(e) => {
             e.preventDefault()
+            if (nome.trim().length < 2) return setErro('Informe seu nome.')
+            if (!telefoneOk) return setErro('Informe um telefone ou WhatsApp com DDD, para podermos retornar o contato.')
+            setErro('')
             if (revisao) {
               // abre o WhatsApp na hora (antes de qualquer espera, para o navegador não bloquear)...
               window.open(waLink, '_blank', 'noopener')
               // ...e registra o pedido para a equipe; se falhar, o WhatsApp já foi aberto e nada se perde
-              import('./orcamentos.ts')
-                .then((m) => m.criarSolicitacao({ nome, telefone, tipo, servico, regiao, descricao }))
-                .catch(() => {})
+              // robôs (isca preenchida ou envio rápido demais) não entram no painel
+              const robo = isca !== '' || Date.now() - abertoEm.current < 4000
+              if (!robo)
+                import('./orcamentos.ts')
+                  .then((m) => m.criarSolicitacao({ nome, telefone, tipo, servico, regiao, descricao }))
+                  .catch(() => {})
             } else setRevisao(true)
           }}
         >
           <label className="block text-sm">
-            Nome
-            <input className={inputCls} value={nome} onChange={(e) => { setNome(e.target.value); setRevisao(false) }} autoComplete="name" />
+            Nome<span className="ml-0.5 text-error" aria-hidden="true">*</span>
+            <input className={inputCls} required minLength={2} maxLength={120} value={nome} onChange={(e) => { setNome(e.target.value); setRevisao(false) }} autoComplete="name" />
           </label>
           <label className="block text-sm">
-            Telefone ou WhatsApp <span className="text-text-secondary">(opcional)</span>
-            <input className={inputCls} type="tel" value={telefone} onChange={(e) => { setTelefone(e.target.value); setRevisao(false) }} autoComplete="tel" placeholder="(61) 99999-9999" />
+            Telefone ou WhatsApp<span className="ml-0.5 text-error" aria-hidden="true">*</span>
+            <input className={inputCls} type="tel" inputMode="tel" required maxLength={20} aria-invalid={erro !== '' && !telefoneOk} value={telefone} onChange={(e) => { setTelefone(e.target.value); setRevisao(false) }} autoComplete="tel" placeholder="(61) 99999-9999" />
           </label>
           <label className="block text-sm">
             Tipo de imóvel ou obra
@@ -390,12 +403,24 @@ function BudgetForm() {
           </label>
           <label className="block text-sm">
             Bairro ou região
-            <input className={inputCls} value={regiao} onChange={(e) => { setRegiao(e.target.value); setRevisao(false) }} placeholder="Ex.: Asa Norte, Gama" />
+            <input className={inputCls} maxLength={120} value={regiao} onChange={(e) => { setRegiao(e.target.value); setRevisao(false) }} placeholder="Ex.: Asa Norte, Gama" />
           </label>
           <label className="block text-sm md:col-span-2">
             Descreva o serviço
-            <textarea rows={4} className={inputCls} value={descricao} onChange={(e) => { setDescricao(e.target.value); setRevisao(false) }} />
+            <textarea rows={4} maxLength={2000} className={inputCls} value={descricao} onChange={(e) => { setDescricao(e.target.value); setRevisao(false) }} />
           </label>
+
+          {/* campo-isca: escondido de pessoas e leitores de tela; robôs costumam preencher */}
+          <label aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+            Site
+            <input tabIndex={-1} autoComplete="off" value={isca} onChange={(e) => setIsca(e.target.value)} />
+          </label>
+
+          {erro && (
+            <p role="alert" className="text-sm text-error md:col-span-2">
+              {erro}
+            </p>
+          )}
 
           {revisao && (
             <div className="md:col-span-2">
@@ -409,7 +434,7 @@ function BudgetForm() {
               {revisao ? 'Enviar pelo WhatsApp' : 'Revisar mensagem'}
             </button>
             <span className="text-xs text-text-secondary">
-              Nada é enviado sem o seu clique final. Ao enviar, o pedido também fica registrado para a equipe da Brilha retornar o contato.
+              <span className="text-error">*</span> Campos obrigatórios. Nada é enviado sem o seu clique final. Ao enviar, o pedido também fica registrado para a equipe da Brilha retornar o contato.
             </span>
           </div>
         </form>

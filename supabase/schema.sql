@@ -272,7 +272,39 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  fone text := regexp_replace(coalesce(new.telefone, ''), '\D', '', 'g');
 begin
+  -- Quem envia pelo site não escolhe data, situação, vínculo nem id:
+  -- sem isso, mandar uma data antiga burlaria o limite abaixo.
+  new.id := gen_random_uuid();
+  new.criada_em := now();
+  new.status := 'nova';
+  new.orcamento_id := null;
+
+  -- Limpa espaços e caracteres de controle (a descrição mantém as quebras de linha)
+  new.nome := btrim(regexp_replace(coalesce(new.nome, ''), '[[:cntrl:]]', '', 'g'));
+  new.telefone := btrim(regexp_replace(coalesce(new.telefone, ''), '[[:cntrl:]]', '', 'g'));
+  new.tipo := btrim(regexp_replace(coalesce(new.tipo, ''), '[[:cntrl:]]', '', 'g'));
+  new.servico := btrim(regexp_replace(coalesce(new.servico, ''), '[[:cntrl:]]', '', 'g'));
+  new.regiao := btrim(regexp_replace(coalesce(new.regiao, ''), '[[:cntrl:]]', '', 'g'));
+  new.descricao := btrim(regexp_replace(coalesce(new.descricao, ''), '[\x01-\x09\x0b\x0c\x0e-\x1f\x7f]', '', 'g'));
+
+  -- Nome e telefone com DDD são obrigatórios (sem eles não há como retornar o contato)
+  if length(new.nome) < 2 then
+    raise exception 'Solicitação inválida.' using errcode = 'P0001';
+  end if;
+  if not (length(fone) in (10, 11) or (length(fone) in (12, 13) and fone like '55%')) then
+    raise exception 'Solicitação inválida.' using errcode = 'P0001';
+  end if;
+
+  -- Anti-spam: no máximo 3 pedidos do mesmo telefone por hora...
+  if (select count(*) from public.solicitacoes
+      where criada_em > now() - interval '1 hour'
+        and regexp_replace(telefone, '\D', '', 'g') = fone) >= 3 then
+    raise exception 'Muitas solicitações em pouco tempo. Tente mais tarde.' using errcode = 'P0001';
+  end if;
+  -- ...e no máximo 30 no total a cada 10 minutos
   if (select count(*) from public.solicitacoes
       where criada_em > now() - interval '10 minutes') >= 30 then
     raise exception 'Muitas solicitações em pouco tempo. Tente mais tarde.' using errcode = 'P0001';

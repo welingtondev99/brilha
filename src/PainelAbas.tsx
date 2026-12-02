@@ -219,7 +219,7 @@ export function Clientes(p: {
         <form onSubmit={salvar} className="mt-5 rounded-[16px] border border-primary/40 bg-surface p-5">
           <h2 className="font-semibold">{editando.id ? 'Editar cliente' : 'Novo cliente'}</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <Rotulo label="Nome" className="sm:col-span-2">
+            <Rotulo label="Nome" obrigatorio className="sm:col-span-2">
               <input required autoFocus className={campo} value={editando.form.nome} onChange={(e) => set('nome', e.target.value)} />
             </Rotulo>
             <Rotulo label="Telefone / WhatsApp">
@@ -344,10 +344,13 @@ export function Clientes(p: {
   )
 }
 
-export function Rotulo({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+export function Rotulo({ label, children, className = '', obrigatorio = false }: { label: string; children: ReactNode; className?: string; obrigatorio?: boolean }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">{label}</span>
+      <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">
+        {label}
+        {obrigatorio && <span className="ml-0.5 text-error" aria-hidden="true">*</span>}
+      </span>
       {children}
     </label>
   )

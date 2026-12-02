@@ -68,11 +68,11 @@ function Login() {
         <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="mx-auto h-16 w-auto" />
         <h1 className="mt-4 text-center text-lg font-semibold">Painel de orçamentos</h1>
         <label className="mt-6 block">
-          <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">E-mail</span>
+          <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">E-mail<span className="ml-0.5 text-error" aria-hidden="true">*</span></span>
           <input type="email" required autoComplete="username" className={campo} value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         <label className="mt-4 block">
-          <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">Senha</span>
+          <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">Senha<span className="ml-0.5 text-error" aria-hidden="true">*</span></span>
           <input type="password" required autoComplete="current-password" className={campo} value={senha} onChange={(e) => setSenha(e.target.value)} />
         </label>
         {erro && (

@@ -35,7 +35,10 @@ Em Supabase → Authentication → URL Configuration, coloque o endereço do sit
 ## Solicitações do site
 O formulário "Solicitar orçamento" do site grava o pedido na tabela `solicitacoes` e, ao mesmo tempo, abre o WhatsApp. Elas aparecem no painel, na aba **Solicitações**.
 - O visitante só consegue **enviar** (nunca ler). Quem lê e gerencia é você, logado.
-- Qualquer pessoa pode enviar o formulário, então pode chegar spam. Se acontecer, ligue o CAPTCHA em Supabase → Authentication → Attack Protection, ou me peça para colocar um limite.
+- Nome e telefone com DDD são obrigatórios, conferidos no site e de novo no banco (quem tenta enviar direto, sem o site, também é barrado).
+- Anti-spam no banco: no máximo 3 pedidos do mesmo telefone por hora e 30 no total a cada 10 minutos. A data, a situação e o vínculo do pedido são sempre definidos pelo banco, nunca por quem envia.
+- Anti-robô no site: campo-isca invisível e tempo mínimo de preenchimento.
+- Não existe SQL montado com o texto do visitante: o que ele digita é gravado só como texto (testado com uma tentativa de "drop table").
 
 ## Como a segurança funciona
 - A chave `anon` aparece no código do site, e isso é normal. Ela sozinha não abre nada.

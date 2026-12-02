@@ -37,10 +37,13 @@ const pad = (n: number) => String(n).padStart(4, '0')
 const campo =
   'w-full rounded-[8px] border border-border bg-background px-3 py-2.5 text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none'
 
-function Campo({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+function Campo({ label, children, className = '', obrigatorio = false }: { label: string; children: ReactNode; className?: string; obrigatorio?: boolean }) {
   return (
     <label className={`block min-w-0 ${className}`}>
-      <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">{label}</span>
+      <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">
+        {label}
+        {obrigatorio && <span className="ml-0.5 text-error" aria-hidden="true">*</span>}
+      </span>
       {children}
     </label>
   )
@@ -103,23 +106,31 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
     }
   }
 
-  // Baixar o PDF também salva, para o orçamento enviado nunca ficar fora da lista.
+  // Baixar ou enviar o PDF sempre salva antes, para nenhum orçamento enviado ficar fora da lista.
+  const avisoSalvo = (salvo: boolean, acao: string) =>
+    setAviso(
+      salvo
+        ? { ok: true, texto: onSalvar ? `Orçamento salvo. ${acao}` : acao }
+        : { ok: false, texto: `${acao} Mas o orçamento NÃO foi salvo: toque em "Salvar" para tentar de novo.` },
+    )
+
   const baixar = async () => {
     setGerando(true)
     try {
-      await salvar()
+      const salvo = await salvar()
       await baixarPdf(o, empresa)
+      avisoSalvo(salvo, 'PDF baixado.')
       onBaixou?.(o)
     } finally {
       setGerando(false)
     }
   }
 
-  // Enviar pelo WhatsApp também salva antes.
   const whats = async () => {
     setGerando(true)
     try {
-      await salvar()
+      const salvo = await salvar()
+      avisoSalvo(salvo, 'PDF gerado para o WhatsApp.')
       await envio.enviar(() => prepararEnvioWhats(o, empresa))
     } finally {
       setGerando(false)
@@ -238,7 +249,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                   </select>
                 </Campo>
               )}
-              <Campo label="Cliente" className="sm:col-span-3">
+              <Campo label="Cliente" obrigatorio className="sm:col-span-3">
                 <input
                   className={campo}
                   placeholder="Nome do cliente ou empresa"
@@ -388,6 +399,12 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
             >
               Enviar PDF no WhatsApp
             </button>
+            {aviso && (
+              <p role="status" className={`mt-3 rounded-[8px] border px-3 py-2 text-sm ${aviso.ok ? 'border-success/40 text-success' : 'border-error/40 text-error'}`}>
+                {aviso.ok ? '✓ ' : ''}
+                {aviso.texto}
+              </p>
+            )}
             <AvisoEnvio envio={envio} />
             {!pronto && <p className="mt-2 text-xs text-text-secondary">Preencha o cliente e ao menos um item com valor.</p>}
             {onSalvar && (
@@ -410,13 +427,8 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                 disabled={!o.cliente.trim() || salvando}
                 className="mt-3 w-full rounded-[8px] border border-primary px-4 py-2.5 text-sm text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {salvando ? 'Salvando…' : 'Salvar sem baixar'}
+                {salvando ? 'Salvando…' : 'Salvar'}
               </button>
-            )}
-            {aviso && (
-              <p role="status" className={`mt-2 text-xs ${aviso.ok ? 'text-success' : 'text-error'}`}>
-                {aviso.texto}
-              </p>
             )}
             <button
               type="button"
