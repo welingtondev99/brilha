@@ -1,41 +1,21 @@
-import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 
-// O painel de orçamentos carrega só quando alguém abre /#/admin (não pesa no site público).
-// Se o site foi atualizado enquanto a página antiga estava aberta, o arquivo antigo do painel
-// não existe mais: recarrega uma vez para pegar a versão nova (sem entrar em loop).
-const Admin = lazy(() =>
-  import('./AdminApp.tsx')
-    .then((m) => {
-      sessionStorage.removeItem('brilha-recarregou')
-      return m
-    })
-    .catch((e) => {
-      if (!sessionStorage.getItem('brilha-recarregou')) {
-        sessionStorage.setItem('brilha-recarregou', '1')
-        location.reload()
-        return new Promise<never>(() => {})
-      }
-      throw e
-    }),
-)
+// O painel agora é uma página própria (admin.html), instalável como aplicativo.
+// Endereços antigos (/#/admin) continuam funcionando: vão direto para lá.
+const irParaPainel = () => {
+  if (location.hash.startsWith('#/admin')) location.replace('./admin.html')
+}
+irParaPainel()
 
 function Root() {
-  const [admin, setAdmin] = useState(() => location.hash.startsWith('#/admin'))
   useEffect(() => {
-    const on = () => setAdmin(location.hash.startsWith('#/admin'))
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
+    window.addEventListener('hashchange', irParaPainel)
+    return () => window.removeEventListener('hashchange', irParaPainel)
   }, [])
-  return admin ? (
-    <Suspense fallback={null}>
-      <Admin />
-    </Suspense>
-  ) : (
-    <App />
-  )
+  return <App />
 }
 
 createRoot(document.getElementById('root')!).render(

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -42,6 +43,15 @@ export default defineConfig(({ command, mode }) => {
     // (ex.: GitHub Pages em usuario.github.io/brilha/). As rotas usam "#", então não há 404.
     base: command === 'build' ? './' : '/',
     // sem "source maps" no site publicado: o código-fonte original não fica exposto
-    build: { sourcemap: false },
+    // duas páginas: o site (index.html) e o painel instalável (admin.html)
+    build: {
+      sourcemap: false,
+      rolldownOptions: {
+        input: {
+          main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
+        },
+      },
+    },
   }
 })

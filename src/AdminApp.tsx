@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase.ts'
 import Painel from './Painel.tsx'
 
-// Porta de entrada do painel (/#/admin).
+// Porta de entrada do painel (admin.html).
 //  - Com Supabase conectado: pede login e guarda tudo na nuvem.
 //  - Sem as chaves: "modo local" - sem login, dados só neste navegador (bom para testar).
 
@@ -87,7 +87,7 @@ function Login() {
         >
           {entrando ? 'Entrando…' : 'Entrar'}
         </button>
-        <a href="#/" className="mt-4 block text-center text-sm text-text-secondary hover:text-primary">
+        <a href="./" className="mt-4 block text-center text-sm text-text-secondary hover:text-primary">
           ← Voltar ao site
         </a>
       </form>

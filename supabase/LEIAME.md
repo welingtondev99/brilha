@@ -24,7 +24,7 @@ O código já está pronto. Faltam só estes passos, feitos por você no site do
    Não use a `service_role`.
 2. Na pasta `site`, copie `.env.example` para `.env.local` e preencha os dois valores.
 3. Reinicie o servidor (`npx vite --host 127.0.0.1 --port 5173 --strictPort`).
-4. Abra http://localhost:5173/#/admin e entre com o e-mail e a senha do passo 3.
+4. Abra http://localhost:5173/admin.html e entre com o e-mail e a senha do passo 3.
 
 Sem o `.env.local`, o painel funciona em "modo local": gera o PDF, mas não guarda nada.
 
@@ -42,3 +42,8 @@ O formulário "Solicitar orçamento" do site grava o pedido na tabela `solicitac
 - As regras (RLS) do `schema.sql` só deixam ler, criar, editar e apagar linhas a quem está logado e é o dono (`user_id`).
 - Quem não está logado não vê nenhum orçamento.
 - O arquivo `.env.local` fica fora do git (já está no `.gitignore`).
+
+## Painel como aplicativo (PWA)
+O painel fica em `admin.html` (o endereço antigo `/#/admin` redireciona para lá).
+No celular (Chrome) ou no computador (Chrome/Edge), abra o painel publicado e use **Instalar aplicativo** / **Adicionar à tela inicial**. No iPhone: Safari → Compartilhar → **Adicionar à Tela de Início**.
+- O aplicativo guarda só a "casca" (telas, ícones). Orçamentos, clientes e login nunca ficam em cache: precisam de internet.

@@ -342,7 +342,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
             <span className="font-technical text-xs uppercase tracking-widest text-text-secondary">Painel · Orçamentos</span>
           </div>
           <div className="flex items-center gap-4 text-sm">
-            <a href="#/" className="text-text-secondary hover:text-primary">← Voltar ao site</a>
+            <a href="./" className="text-text-secondary hover:text-primary">← Voltar ao site</a>
             {onSair && (
               <button type="button" onClick={onSair} className="text-text-secondary hover:text-primary">
                 Sair

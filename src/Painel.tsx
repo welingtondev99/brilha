@@ -255,7 +255,7 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
           ))}
         </nav>
         <div className="hidden px-6 pt-6 text-sm lg:block">
-          <a href="#/" className="block text-text-secondary hover:text-primary">
+          <a href="./" className="block text-text-secondary hover:text-primary">
             ← Voltar ao site
           </a>
           {onSair && (
@@ -308,7 +308,7 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
         </div>
 
         <div className="mx-auto mt-10 flex max-w-4xl gap-4 text-sm lg:hidden">
-          <a href="#/" className="text-text-secondary hover:text-primary">
+          <a href="./" className="text-text-secondary hover:text-primary">
             ← Voltar ao site
           </a>
           {onSair && (
