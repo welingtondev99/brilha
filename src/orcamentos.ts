@@ -256,11 +256,15 @@ export async function carregarOrcamento(id: string): Promise<Orcamento> {
   return doBanco(data as Linha)
 }
 
+// A numeração começa em 1001 (o primeiro orçamento é o nº 1001); depois segue em sequência.
+const PRIMEIRO_NUMERO = 1001
+const seguinte = (maior: number) => Math.max(PRIMEIRO_NUMERO - 1, maior) + 1
+
 export async function proximoNumero(): Promise<number> {
-  if (!supabase) return Math.max(0, ...lerLocal().orcamentos.map((o) => o.numero)) + 1
+  if (!supabase) return seguinte(Math.max(0, ...lerLocal().orcamentos.map((o) => o.numero)))
   const { data, error } = await supabase.from('orcamentos').select('numero').order('numero', { ascending: false }).limit(1)
   if (error) throw new Error('Não foi possível calcular o próximo número.')
-  return (data?.[0]?.numero ?? 0) + 1
+  return seguinte(data?.[0]?.numero ?? 0)
 }
 
 const erroNumero = (n: number) => new Error(`Já existe um orçamento com o número ${n}. Troque o número.`)
