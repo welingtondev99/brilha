@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Editor from './Admin.tsx'
 import { Clientes, Orcamentos, brl, btnBorda } from './PainelAbas.tsx'
+import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
+import { prepararEnvioWhats } from './pdf.ts'
 import {
   EMPRESA_PADRAO,
   STATUS_SOLICITACAO_NOME,
@@ -115,6 +117,10 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
       falha(e)
     }
   }
+
+  // WhatsApp direto da lista: carrega o orçamento salvo e gera o PDF
+  const envio = useEnvioWhats()
+  const whats = (id: string) => envio.enviar(async () => prepararEnvioWhats(await carregarOrcamento(id), empresa))
 
   const abrirExistente = async (id: string) => {
     try {
@@ -234,9 +240,10 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
       <aside className="border-b border-border lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block">
           <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="h-10 w-auto lg:h-14" />
-          <p className="font-technical text-[11px] uppercase tracking-widest text-text-secondary lg:mt-3">
+          <p className="hidden font-technical text-[11px] uppercase tracking-widest text-text-secondary sm:block lg:mt-3">
             Painel{!modoNuvem && ' · modo local'}
           </p>
+          <AcoesConta onSair={onSair} className="lg:hidden" />
         </div>
         <nav aria-label="Seções do painel" className="grid grid-cols-2 gap-1 px-3 pb-3 sm:grid-cols-4 lg:flex lg:flex-col lg:px-3 lg:pb-0">
           {(Object.keys(NOME_ABA) as Aba[]).map((a) => (
@@ -254,16 +261,7 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
             </button>
           ))}
         </nav>
-        <div className="hidden px-6 pt-6 text-sm lg:block">
-          <a href="./" className="block text-text-secondary hover:text-primary">
-            ← Voltar ao site
-          </a>
-          {onSair && (
-            <button type="button" onClick={onSair} className="mt-3 text-text-secondary hover:text-primary">
-              Sair
-            </button>
-          )}
-        </div>
+        <AcoesConta onSair={onSair} className="hidden px-3 pt-6 lg:flex" />
       </aside>
 
       <main className="min-w-0 px-5 py-8 lg:px-10">
@@ -301,22 +299,14 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
               onDuplicar={duplicar}
               onExcluir={excluir}
               onStatus={trocarStatus}
+              onWhats={whats}
             />
           )}
 
-          {aba === 'clientes' && <Clientes clientes={clientes} onMudou={recarregar} onErro={falha} onNovoOrcamento={(c) => novo({ cliente: c })} />}
+          {aba === 'clientes' && <Clientes clientes={clientes} orcamentos={lista ?? []} onAbrir={abrirExistente} onMudou={recarregar} onErro={falha} onNovoOrcamento={(c) => novo({ cliente: c })} />}
         </div>
 
-        <div className="mx-auto mt-10 flex max-w-4xl gap-4 text-sm lg:hidden">
-          <a href="./" className="text-text-secondary hover:text-primary">
-            ← Voltar ao site
-          </a>
-          {onSair && (
-            <button type="button" onClick={onSair} className="text-text-secondary hover:text-primary">
-              Sair
-            </button>
-          )}
-        </div>
+        <AvisoEnvio envio={envio} flutuante />
       </main>
     </div>
   )

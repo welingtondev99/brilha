@@ -46,6 +46,7 @@ export function Orcamentos(p: {
   onDuplicar: (id: string) => void
   onExcluir: (r: ResumoOrcamento) => void
   onStatus: (r: ResumoOrcamento, s: Status) => void
+  onWhats: (id: string) => void
 }) {
   const todos = p.lista ?? []
   const conta = (s: Status) => todos.filter((r) => r.status === s)
@@ -132,9 +133,12 @@ export function Orcamentos(p: {
                   </option>
                 ))}
               </select>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => p.onAbrir(r.id)} className={btnBorda}>
                   Abrir
+                </button>
+                <button type="button" onClick={() => p.onWhats(r.id)} className="rounded-[8px] border border-success/50 px-3 py-1.5 text-sm text-success hover:bg-success/10">
+                  WhatsApp
                 </button>
                 <button type="button" onClick={() => p.onDuplicar(r.id)} className={btnBorda}>
                   Duplicar
@@ -156,6 +160,8 @@ export function Orcamentos(p: {
 // ---------------------------------------------------------------
 export function Clientes(p: {
   clientes: Cliente[]
+  orcamentos: ResumoOrcamento[]
+  onAbrir: (id: string) => void
   onMudou: () => Promise<void>
   onErro: (e: unknown) => void
   onNovoOrcamento: (c: Cliente) => void
@@ -164,6 +170,7 @@ export function Clientes(p: {
   const [editando, setEditando] = useState<{ id?: string; form: ClienteForm } | null>(null)
   const [busca, setBusca] = useState('')
   const [salvando, setSalvando] = useState(false)
+  const [aberto, setAberto] = useState<string | null>(null) // cliente com o histórico aberto
 
   const q = busca.trim().toLowerCase()
   const filtrados = p.clientes.filter((c) => !q || c.nome.toLowerCase().includes(q) || c.telefone.includes(q))
@@ -258,7 +265,8 @@ export function Clientes(p: {
           </li>
         )}
         {filtrados.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-border bg-surface p-4">
+          <li key={c.id} className="rounded-[16px] border border-border bg-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="font-semibold">{c.nome}</p>
               <p className="mt-0.5 text-sm text-text-secondary">{[c.telefone, c.email].filter(Boolean).join(' · ') || 'Sem contato'}</p>
@@ -266,7 +274,7 @@ export function Clientes(p: {
                 <p className="text-sm text-text-secondary">{[c.endereco, c.cep && `CEP ${c.cep}`].filter(Boolean).join(' — ')}</p>
               )}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => p.onNovoOrcamento(c)} className={btnBorda}>
                 Novo orçamento
               </button>
@@ -286,6 +294,49 @@ export function Clientes(p: {
                 Excluir
               </button>
             </div>
+            </div>
+            {(() => {
+              const dele = p.orcamentos.filter((r) => r.clienteId === c.id)
+              const aprovado = dele.filter((r) => r.status === 'aprovado').reduce((s, r) => s + r.total, 0)
+              return (
+                <div className="mt-3 border-t border-border pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setAberto((a) => (a === c.id ? null : c.id))}
+                    aria-expanded={aberto === c.id}
+                    disabled={dele.length === 0}
+                    className="flex w-full items-center justify-between gap-3 text-left text-sm text-text-secondary enabled:hover:text-primary disabled:cursor-default"
+                  >
+                    <span>
+                      {dele.length === 0 ? 'Nenhum orçamento ligado a este cliente' : `Histórico: ${dele.length} orçamento${dele.length > 1 ? 's' : ''}`}
+                      {aprovado > 0 && <span className="text-success"> · {brl(aprovado)} aprovados</span>}
+                    </span>
+                    {dele.length > 0 && <span aria-hidden="true">{aberto === c.id ? '▴' : '▾'}</span>}
+                  </button>
+                  {aberto === c.id && (
+                    <ul className="mt-3 space-y-2">
+                      {dele.map((r) => (
+                        <li key={r.id}>
+                          <button
+                            type="button"
+                            onClick={() => p.onAbrir(r.id)}
+                            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-[8px] border border-border px-3 py-2 text-left text-sm hover:border-primary"
+                          >
+                            <span className="font-technical text-xs text-text-secondary">
+                              Nº {String(r.numero).padStart(4, '0')} · {dataBR(r.data)}
+                            </span>
+                            <span className="flex items-center gap-3">
+                              <span className={`rounded-full border px-2 py-0.5 text-xs ${COR_STATUS[r.status]}`}>{STATUS_NOME[r.status]}</span>
+                              <span>{brl(r.total)}</span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )
+            })()}
           </li>
         ))}
       </ul>

@@ -122,3 +122,27 @@
     font-size: 16px;
   }
 }
+
+/* Campos de data/hora: no iPhone eles têm largura mínima própria e passam da caixa,
+   com o texto centralizado. Aqui ficam do tamanho da caixa, alinhados à esquerda,
+   com a mesma altura dos outros campos e o ícone de calendário visível no tema escuro. */
+input[type='date'],
+input[type='time'],
+input[type='datetime-local'],
+input[type='month'] {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 2.75rem;
+  text-align: left;
+  color-scheme: dark;
+}
+input::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
+input::-webkit-datetime-edit {
+  padding: 0;
+}

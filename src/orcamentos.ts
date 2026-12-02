@@ -52,6 +52,7 @@ export type Orcamento = {
 
 export type ResumoOrcamento = {
   id: string
+  clienteId: string | null
   numero: number
   data: string
   cliente: string
@@ -62,9 +63,9 @@ export type ResumoOrcamento = {
 
 export const EMPRESA_PADRAO: Empresa = {
   nome: 'Brilha Serviços Elétricos',
-  cnpj: '00.000.000/0001-00',
+  cnpj: '60.687.466/0001-39',
   telefone: '(61) 99207-8961',
-  email: 'brilhaservicoseletricos@gmail.com',
+  email: 'brilhaservicoseletricosoficial@gmail.com',
   instagram: '@brilhaservicoseletricos',
   cidade: 'Brasília e entorno',
 }
@@ -94,8 +95,13 @@ export const orcamentoVazio = (numero: number): Orcamento => ({
   observacoes: '',
 })
 
-export const calcularTotal = (o: Pick<Orcamento, 'itens' | 'desconto'>) =>
-  Math.max(0, o.itens.reduce((s, i) => s + i.qtd * i.valor, 0) - o.desconto)
+// Item em "%" é calculado sobre a soma dos outros itens (ex.: taxa de mobilização 10%).
+const centavos = (n: number) => Math.round(n * 100) / 100
+export const baseItens = (itens: Item[]) => centavos(itens.filter((i) => i.un !== '%').reduce((s, i) => s + i.qtd * i.valor, 0))
+export const valorItem = (i: Item, itens: Item[]) => centavos(i.un === '%' ? (baseItens(itens) * i.qtd) / 100 : i.qtd * i.valor)
+export const subtotalItens = (itens: Item[]) => centavos(itens.reduce((s, i) => s + valorItem(i, itens), 0))
+
+export const calcularTotal = (o: Pick<Orcamento, 'itens' | 'desconto'>) => Math.max(0, subtotalItens(o.itens) - o.desconto)
 
 // ---------------------------------------------------------------
 // Solicitações de orçamento (pedidos que chegam pelo formulário do site)
@@ -217,8 +223,9 @@ function paraBanco(o: Orcamento) {
   }
 }
 
-const resumoDe = (r: { id: string; numero: number; data: string; cliente: string; total: number | string; status: Status; atualizado_em: string }): ResumoOrcamento => ({
+const resumoDe = (r: { id: string; cliente_id: string | null; numero: number; data: string; cliente: string; total: number | string; status: Status; atualizado_em: string }): ResumoOrcamento => ({
   id: r.id,
+  clienteId: r.cliente_id ?? null,
   numero: r.numero,
   data: r.data,
   cliente: r.cliente,
@@ -232,7 +239,7 @@ export async function listarOrcamentos(): Promise<ResumoOrcamento[]> {
   if (!supabase) return lerLocal().orcamentos.map(resumoDe).sort((a, b) => b.numero - a.numero)
   const { data, error } = await supabase
     .from('orcamentos')
-    .select('id, numero, data, cliente, total, status, atualizado_em')
+    .select('id, cliente_id, numero, data, cliente, total, status, atualizado_em')
     .order('numero', { ascending: false })
   if (error) throw new Error('Não foi possível carregar a lista de orçamentos.')
   return (data ?? []).map((r) => resumoDe(r as Parameters<typeof resumoDe>[0]))
@@ -470,10 +477,22 @@ export async function excluirSolicitacao(id: string): Promise<void> {
 }
 
 // ---------------- Dados da empresa ----------------
+// Valores provisórios de antes: se ainda estiverem salvos, valem os dados reais.
+export const CNPJ_PROVISORIO = '00.000.000/0001-00'
+const ANTIGOS: Partial<Record<keyof Empresa, string[]>> = {
+  cnpj: [CNPJ_PROVISORIO],
+  email: ['brilhaservicoseletricos@gmail.com'],
+}
+const atualizarAntigos = (salvo: Partial<Empresa>): Empresa => {
+  const e = { ...EMPRESA_PADRAO, ...salvo }
+  for (const k of Object.keys(ANTIGOS) as (keyof Empresa)[]) if (ANTIGOS[k]!.includes(e[k])) e[k] = EMPRESA_PADRAO[k]
+  return e
+}
+
 export async function lerEmpresa(): Promise<Empresa> {
-  if (!supabase) return { ...EMPRESA_PADRAO, ...(lerLocal().empresa ?? {}) }
+  if (!supabase) return atualizarAntigos(lerLocal().empresa ?? {})
   const { data } = await supabase.from('empresa').select('dados').maybeSingle()
-  return { ...EMPRESA_PADRAO, ...((data?.dados as Partial<Empresa> | undefined) ?? {}) }
+  return atualizarAntigos((data?.dados as Partial<Empresa> | undefined) ?? {})
 }
 
 export async function salvarEmpresa(e: Empresa): Promise<void> {

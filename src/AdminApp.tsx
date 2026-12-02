@@ -87,8 +87,11 @@ function Login() {
         >
           {entrando ? 'Entrando…' : 'Entrar'}
         </button>
-        <a href="./" className="mt-4 block text-center text-sm text-text-secondary hover:text-primary">
-          ← Voltar ao site
+        <a
+          href="./"
+          className="mt-3 flex min-h-11 w-full items-center justify-center rounded-[8px] border border-border text-sm text-text-secondary hover:border-primary hover:text-primary"
+        >
+          Ver site
         </a>
       </form>
     </div>

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { jsPDF } from 'jspdf'
-import autoTable from 'jspdf-autotable'
 import {
-  EMPRESA_PADRAO,
+  CNPJ_PROVISORIO,
   STATUS_NOME,
+  baseItens,
+  calcularTotal,
   novoItem,
+  subtotalItens,
+  valorItem,
   type Cliente,
   type ClienteForm,
   type Empresa,
@@ -13,217 +15,31 @@ import {
   type Orcamento,
   type Status,
 } from './orcamentos.ts'
+import { baixarPdf, prepararEnvioWhats } from './pdf.ts'
+import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 
 // Editor de orçamento + geração do PDF.
 // Quem decide onde os dados ficam (nuvem ou local) é o AdminApp; aqui só há o formulário.
 
-const UNIDADES = ['un', 'm', 'pt', 'h', 'vb']
+const UNIDADES = ['un', 'm', 'pt', 'h', 'vb', '%']
 const UNIDADES_NOME: Record<string, string> = {
-  un: 'un — unidade',
-  m: 'm — metro',
-  pt: 'pt — ponto',
-  h: 'h — hora',
-  vb: 'vb — verba',
+  un: 'Unidade',
+  m: 'Metro',
+  pt: 'Ponto',
+  h: 'Hora',
+  vb: 'Verba',
+  '%': '%',
 }
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-const dataBR = (iso: string) => (iso ? iso.split('-').reverse().join('/') : '')
 const pad = (n: number) => String(n).padStart(4, '0')
-
-// Converte o logo em PNG (com fundo transparente) para colocar no PDF.
-async function carregarLogo(): Promise<{ dataUrl: string; w: number; h: number } | null> {
-  try {
-    const img = new Image()
-    img.src = `${import.meta.env.BASE_URL}logo.webp`
-    await img.decode()
-    const c = document.createElement('canvas')
-    c.width = img.naturalWidth
-    c.height = img.naturalHeight
-    c.getContext('2d')!.drawImage(img, 0, 0)
-    return { dataUrl: c.toDataURL('image/png'), w: c.width, h: c.height }
-  } catch {
-    return null
-  }
-}
-
-async function gerarPdf(o: Orcamento, e: Empresa, subtotal: number, total: number) {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' })
-  const W = 210
-  const M = 16
-  const PRETO: [number, number, number] = [9, 11, 15]
-  const OURO: [number, number, number] = [255, 214, 0]
-  const CINZA: [number, number, number] = [95, 105, 120]
-
-  // Cabeçalho escuro com logo e número do orçamento
-  doc.setFillColor(...PRETO)
-  doc.rect(0, 0, W, 38, 'F')
-  doc.setFillColor(...OURO)
-  doc.rect(0, 38, W, 1.2, 'F')
-
-  const logo = await carregarLogo()
-  if (logo) {
-    const h = 24
-    const w = (logo.w / logo.h) * h
-    doc.addImage(logo.dataUrl, 'PNG', M, 7, Math.min(w, 70), w > 70 ? (70 / w) * h : h)
-  } else {
-    doc.setTextColor(...OURO)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(18)
-    doc.text(e.nome, M, 22)
-  }
-  doc.setTextColor(...OURO)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(20)
-  doc.text('ORÇAMENTO', W - M, 18, { align: 'right' })
-  doc.setTextColor(244, 246, 250)
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(10)
-  doc.text(`Nº ${pad(o.numero)}`, W - M, 25, { align: 'right' })
-  doc.text(`Emitido em ${dataBR(o.data)}`, W - M, 31, { align: 'right' })
-
-  // Blocos: cliente e empresa
-  let y = 50
-  const bloco = (titulo: string, linhas: string[], x: number, largura: number) => {
-    doc.setTextColor(...CINZA)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
-    doc.text(titulo.toUpperCase(), x, y)
-    doc.setTextColor(20, 24, 32)
-    doc.setFontSize(10)
-    let yy = y + 5.5
-    linhas.filter(Boolean).forEach((l, i) => {
-      doc.setFont('helvetica', i === 0 ? 'bold' : 'normal')
-      const partes = doc.splitTextToSize(l, largura) as string[]
-      doc.text(partes, x, yy)
-      yy += partes.length * 5
-    })
-    return yy
-  }
-  const y1 = bloco('Cliente', [o.cliente || '—', o.contato, o.local], M, 84)
-  const y2 = bloco(
-    'Prestador',
-    [e.nome, `CNPJ ${e.cnpj}`, e.telefone, e.email, e.cidade],
-    W / 2 + 4,
-    84,
-  )
-  y = Math.max(y1, y2) + 4
-
-  // Tabela de itens
-  const itens = o.itens.filter((i) => i.descricao.trim() || i.valor > 0)
-  autoTable(doc, {
-    startY: y,
-    margin: { left: M, right: M },
-    head: [['#', 'Descrição', 'Qtd', 'Un', 'Valor unit.', 'Subtotal']],
-    body: itens.map((i, n) => [
-      String(n + 1),
-      i.descricao,
-      String(i.qtd).replace('.', ','),
-      i.un,
-      brl(i.valor),
-      brl(i.qtd * i.valor),
-    ]),
-    theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.6, lineColor: [225, 229, 235], lineWidth: 0.2, textColor: [20, 24, 32] },
-    headStyles: { fillColor: PRETO, textColor: OURO, fontStyle: 'bold', lineColor: PRETO },
-    columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      2: { cellWidth: 16, halign: 'right' },
-      3: { cellWidth: 12, halign: 'center' },
-      4: { cellWidth: 30, halign: 'right' },
-      5: { cellWidth: 32, halign: 'right' },
-    },
-    didParseCell: (d) => {
-      if (d.section === 'head') d.cell.styles.halign = d.column.index === 1 ? 'left' : [0, 3].includes(d.column.index) ? 'center' : 'right'
-    },
-    alternateRowStyles: { fillColor: [248, 249, 251] },
-  })
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  y = (doc as any).lastAutoTable.finalY + 6
-
-  // Totais
-  if (y > 250) {
-    doc.addPage()
-    y = 20
-  }
-  const xr = W - M
-  doc.setFontSize(10)
-  doc.setTextColor(...CINZA)
-  doc.setFont('helvetica', 'normal')
-  doc.text('Subtotal', xr - 60, y)
-  doc.setTextColor(20, 24, 32)
-  doc.text(brl(subtotal), xr, y, { align: 'right' })
-  if (o.desconto > 0) {
-    y += 6
-    doc.setTextColor(...CINZA)
-    doc.text('Desconto', xr - 60, y)
-    doc.setTextColor(20, 24, 32)
-    doc.text(`- ${brl(o.desconto)}`, xr, y, { align: 'right' })
-  }
-  y += 4
-  doc.setFillColor(...PRETO)
-  doc.rect(xr - 80, y, 80, 11, 'F')
-  doc.setTextColor(...OURO)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
-  doc.text('TOTAL', xr - 76, y + 7.2)
-  doc.text(brl(total), xr - 4, y + 7.2, { align: 'right' })
-  y += 21
-
-  // Condições
-  const condicoes: [string, string][] = [
-    ['Prazo de execução', o.prazo],
-    ['Condições de pagamento', o.pagamento],
-    ['Validade da proposta', `${o.validadeDias} dias, a partir de ${dataBR(o.data)}`],
-    ['Observações', o.observacoes],
-  ]
-  for (const [titulo, texto] of condicoes) {
-    if (!texto.trim()) continue
-    const linhas = doc.splitTextToSize(texto, W - 2 * M) as string[]
-    const altura = 5.5 + linhas.length * 5 + 4
-    if (y + altura > 275) {
-      doc.addPage()
-      y = 20
-    }
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(8)
-    doc.setTextColor(...CINZA)
-    doc.text(titulo.toUpperCase(), M, y)
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(10)
-    doc.setTextColor(20, 24, 32)
-    doc.text(linhas, M, y + 5.5)
-    y += altura
-  }
-
-  // Rodapé em todas as páginas
-  const paginas = doc.getNumberOfPages()
-  for (let p = 1; p <= paginas; p++) {
-    doc.setPage(p)
-    doc.setDrawColor(...OURO)
-    doc.setLineWidth(0.5)
-    doc.line(M, 284, W - M, 284)
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
-    doc.setTextColor(...CINZA)
-    doc.text(`${e.nome}  ·  ${e.telefone}  ·  ${e.email}  ·  ${e.instagram}`, M, 289)
-    doc.text(`Página ${p} de ${paginas}`, W - M, 289, { align: 'right' })
-  }
-
-  const nomeArquivo = `Orcamento-${pad(o.numero)}-${(o.cliente || 'cliente')
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')}.pdf`
-  doc.save(nomeArquivo)
-}
 
 const campo =
   'w-full rounded-[8px] border border-border bg-background px-3 py-2.5 text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none'
 
 function Campo({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <label className={`block ${className}`}>
+    <label className={`block min-w-0 ${className}`}>
       <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">{label}</span>
       {children}
     </label>
@@ -260,8 +76,10 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
   const [salvando, setSalvando] = useState(false)
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
 
-  const subtotal = useMemo(() => o.itens.reduce((s, i) => s + i.qtd * i.valor, 0), [o.itens])
-  const total = Math.max(0, subtotal - o.desconto)
+  const subtotal = useMemo(() => subtotalItens(o.itens), [o.itens])
+  const total = calcularTotal(o)
+  const base = baseItens(o.itens)
+  const envio = useEnvioWhats()
 
   const set = <K extends keyof Orcamento>(k: K, v: Orcamento[K]) => setO((p) => ({ ...p, [k]: v }))
   const setItem = (id: number, patch: Partial<Item>) =>
@@ -290,8 +108,19 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
     setGerando(true)
     try {
       await salvar()
-      await gerarPdf(o, empresa, subtotal, total)
+      await baixarPdf(o, empresa)
       onBaixou?.(o)
+    } finally {
+      setGerando(false)
+    }
+  }
+
+  // Enviar pelo WhatsApp também salva antes.
+  const whats = async () => {
+    setGerando(true)
+    try {
+      await salvar()
+      await envio.enviar(() => prepararEnvioWhats(o, empresa))
     } finally {
       setGerando(false)
     }
@@ -331,24 +160,21 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
     setAviso(null)
   }
 
-  const pronto = o.cliente.trim() && o.itens.some((i) => i.descricao.trim() && i.valor > 0)
+  const pronto = o.cliente.trim() && o.itens.some((i) => i.descricao.trim() && valorItem(i, o.itens) > 0)
 
   return (
     <div className="min-h-screen bg-background text-text-primary">
-      <header className="border-b border-border">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-5">
+          {onVoltar ? (
+            <button type="button" onClick={onVoltar} className="inline-flex min-h-11 items-center gap-2 rounded-[8px] border border-border px-3 text-sm font-medium hover:border-primary hover:text-primary">
+              <span aria-hidden="true">←</span> Orçamentos
+            </button>
+          ) : (
             <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="h-9 w-auto" />
-            <span className="font-technical text-xs uppercase tracking-widest text-text-secondary">Painel · Orçamentos</span>
-          </div>
-          <div className="flex items-center gap-4 text-sm">
-            <a href="./" className="text-text-secondary hover:text-primary">← Voltar ao site</a>
-            {onSair && (
-              <button type="button" onClick={onSair} className="text-text-secondary hover:text-primary">
-                Sair
-              </button>
-            )}
-          </div>
+          )}
+          <span className="hidden font-technical text-xs uppercase tracking-widest text-text-secondary sm:inline">Orçamento · Nº {pad(o.numero)}</span>
+          <AcoesConta onSair={onSair} />
         </div>
       </header>
 
@@ -383,7 +209,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                 ))}
               </div>
             )}
-            {empresa.cnpj === EMPRESA_PADRAO.cnpj && (
+            {empresa.cnpj === CNPJ_PROVISORIO && (
               <p className="mt-3 text-xs text-warning">O CNPJ ainda é o provisório (zeros). Atualize antes de enviar orçamentos reais.</p>
             )}
           </section>
@@ -438,7 +264,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
             <h2 className="text-lg font-semibold">Itens</h2>
             <div className="mt-4 space-y-4">
               {o.itens.map((i, n) => (
-                <div key={i.id} className="grid grid-cols-[1fr_auto] gap-3 rounded-[8px] border border-border p-3 sm:grid-cols-[1fr_80px_110px_120px_auto]">
+                <div key={i.id} className="grid grid-cols-2 gap-3 rounded-[8px] border border-border p-3 sm:grid-cols-[1fr_80px_110px_120px_auto]">
                   <input
                     aria-label={`Descrição do item ${n + 1}`}
                     className={`${campo} col-span-2 sm:col-span-1`}
@@ -447,7 +273,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                     onChange={(e) => setItem(i.id, { descricao: e.target.value })}
                   />
                   <input
-                    aria-label="Quantidade"
+                    aria-label={i.un === '%' ? 'Porcentagem sobre os demais itens' : 'Quantidade'}
                     type="number"
                     min={0}
                     step="any"
@@ -462,24 +288,32 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                       </option>
                     ))}
                   </select>
-                  <input
-                    aria-label="Valor unitário em reais"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    className={campo}
-                    placeholder="Valor unit. (R$)"
-                    value={i.valor || ''}
-                    onChange={(e) => setItem(i.id, { valor: Number(e.target.value) || 0 })}
-                  />
+                  {i.un === '%' ? (
+                    <p className="flex min-h-11 flex-col justify-center rounded-[8px] border border-dashed border-border px-3 text-xs leading-tight text-text-secondary" aria-live="polite">
+                      <span>de {brl(base)}</span>
+                      <span className="text-sm text-text-primary">= {brl(valorItem(i, o.itens))}</span>
+                    </p>
+                  ) : (
+                    <input
+                      aria-label="Valor unitário em reais"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      className={campo}
+                      placeholder="Valor unit. (R$)"
+                      value={i.valor || ''}
+                      onChange={(e) => setItem(i.id, { valor: Number(e.target.value) || 0 })}
+                    />
+                  )}
                   <button
                     type="button"
                     aria-label={`Remover item ${n + 1}`}
                     disabled={o.itens.length === 1}
                     onClick={() => setO((p) => ({ ...p, itens: p.itens.filter((x) => x.id !== i.id) }))}
-                    className="rounded-[8px] border border-border px-3 text-text-secondary hover:border-error hover:text-error disabled:opacity-30"
+                    className="min-h-11 rounded-[8px] border border-border px-3 text-sm text-text-secondary hover:border-error hover:text-error disabled:opacity-30"
                   >
-                    ✕
+                    <span className="sm:hidden">Remover</span>
+                    <span className="hidden sm:inline" aria-hidden="true">✕</span>
                   </button>
                 </div>
               ))}
@@ -491,6 +325,9 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
             >
               + Adicionar item
             </button>
+            {o.itens.some((i) => i.un === '%') && (
+              <p className="mt-3 text-xs text-text-secondary">Itens em % são calculados sobre a soma dos outros itens (ex.: 10% de taxa de mobilização).</p>
+            )}
           </section>
 
           <section className="rounded-[16px] border border-border bg-surface p-5">
@@ -543,6 +380,15 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
             >
               {gerando ? 'Gerando…' : 'Baixar PDF'}
             </button>
+            <button
+              type="button"
+              onClick={whats}
+              disabled={!pronto || gerando}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-[8px] border border-success/60 px-4 py-3 font-semibold text-success hover:bg-success/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Enviar PDF no WhatsApp
+            </button>
+            <AvisoEnvio envio={envio} />
             {!pronto && <p className="mt-2 text-xs text-text-secondary">Preencha o cliente e ao menos um item com valor.</p>}
             {onSalvar && (
               <label className="mt-5 block">

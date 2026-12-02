@@ -6,10 +6,9 @@ import BrilhaLogoReveal from './BrilhaLogoReveal'
 
 const WHATSAPP_NUMBER = '5561992078961'
 const WHATSAPP_DISPLAY = '(61) 99207-8961'
-const EMAIL = 'brilhaservicoseletricos@gmail.com'
+const EMAIL = 'brilhaservicoseletricosoficial@gmail.com'
 const INSTAGRAM = 'https://www.instagram.com/brilhaservicoseletricos/'
-const CNPJ_TEMP = '00.000.000/0001-00' // TEMPORÁRIO: trocar pelo CNPJ real antes de publicar
-const RAZAO_TEMP = '[Razão social a definir]'
+const CNPJ = '60.687.466/0001-39'
 
 const SERVICES = [
   'Infraestrutura elétrica completa',
@@ -433,9 +432,7 @@ function Footer() {
           <li>Instagram: <a className="hover:text-primary" href={INSTAGRAM} target="_blank" rel="noopener noreferrer">@brilhaservicoseletricos</a></li>
         </ul>
         <div className="text-xs leading-relaxed text-text-secondary">
-          <p>CNPJ: {CNPJ_TEMP}</p>
-          <p>{RAZAO_TEMP}</p>
-          <p className="mt-2 text-warning">Dados jurídicos temporários — substituir antes de publicar.</p>
+          <p>CNPJ: {CNPJ}</p>
         </div>
       </div>
     </footer>
