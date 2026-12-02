@@ -16,6 +16,8 @@ O código já está pronto. Faltam só estes passos, feitos por você no site do
 ## 3. Criar o seu usuário e fechar o cadastro
 1. **Authentication → Users → Add user → Create new user**: coloque seu e-mail e uma senha. Marque **Auto Confirm User**.
 2. **Authentication → Sign In / Providers** (ou "Settings"): **desligue "Allow new users to sign up"**. Assim ninguém além de você consegue criar conta.
+3. No **SQL Editor**, coloque o usuário na lista de administradores (é o que libera ver as solicitações do site):
+   `insert into public.admins (user_id) select id from auth.users where email = 'SEU-EMAIL';`
 
 ## 4. Pegar as chaves e ligar no site
 1. **Project Settings → API**: copie a **Project URL** e a chave **anon / public** (ou "publishable").
