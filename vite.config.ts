@@ -8,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite'
 //  - script-src 'self': só roda JavaScript do próprio site (nada injetado de fora).
 //  - connect-src: o site só conversa com o próprio Supabase.
 function seguranca(supabaseUrl: string): Plugin {
-  const api = supabaseUrl.replace(/\/$/, '')
+  const api = supabaseUrl.trim().replace(/\/$/, '')
   const ws = api.replace(/^https:/, 'wss:')
   const csp = [
     "default-src 'self'",
