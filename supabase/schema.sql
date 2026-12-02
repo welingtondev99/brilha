@@ -1,0 +1,299 @@
+-- =====================================================================
+-- Brilha — banco de dados dos orçamentos (Supabase / PostgreSQL)
+-- Como usar: Supabase > SQL Editor > New query > cole este arquivo > Run.
+-- Pode rodar de novo sem medo: tudo é "if not exists" / "create or replace".
+-- =====================================================================
+
+-- ---------- Tabela de orçamentos ----------
+create table if not exists public.orcamentos (
+  id             uuid primary key default gen_random_uuid(),
+  -- dono do orçamento: preenchido sozinho com o usuário logado
+  user_id        uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  numero         integer not null,
+  data           date not null default current_date,
+  validade_dias  integer not null default 15 check (validade_dias > 0),
+  -- situação do orçamento: em análise (padrão), aprovado ou recusado
+  status         text not null default 'analise' check (status in ('analise', 'aprovado', 'recusado')),
+  cliente        text not null default '',
+  contato        text not null default '',
+  local_obra     text not null default '',
+  -- itens: lista [{ descricao, qtd, un, valor }] guardada como JSON
+  itens          jsonb not null default '[]'::jsonb,
+  desconto       numeric(12, 2) not null default 0 check (desconto >= 0),
+  total          numeric(12, 2) not null default 0,
+  prazo          text not null default '',
+  pagamento      text not null default '',
+  observacoes    text not null default '',
+  criado_em      timestamptz not null default now(),
+  atualizado_em  timestamptz not null default now(),
+  -- cada usuário não repete o número do orçamento
+  unique (user_id, numero)
+);
+
+create index if not exists orcamentos_user_numero_idx
+  on public.orcamentos (user_id, numero desc);
+
+-- ---------- Dados da empresa (1 linha por usuário) ----------
+create table if not exists public.empresa (
+  user_id        uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  dados          jsonb not null default '{}'::jsonb,
+  atualizado_em  timestamptz not null default now()
+);
+
+-- ---------- Clientes ----------
+create table if not exists public.clientes (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  nome           text not null check (length(trim(nome)) > 0),
+  telefone       text not null default '',
+  email          text not null default '',
+  cep            text not null default '',
+  endereco       text not null default '',
+  observacoes    text not null default '',
+  criado_em      timestamptz not null default now(),
+  atualizado_em  timestamptz not null default now()
+);
+
+create index if not exists clientes_user_nome_idx on public.clientes (user_id, nome);
+
+-- (para quem já rodou uma versão anterior deste arquivo)
+alter table public.clientes add column if not exists cep text not null default '';
+alter table public.orcamentos
+  add column if not exists status text not null default 'analise'
+  check (status in ('analise', 'aprovado', 'recusado'));
+
+-- ---------- Histórico de situação dos orçamentos ----------
+-- Cada vez que um orçamento é criado ou muda de situação, entra uma linha aqui
+-- (feito por um gatilho do próprio banco, então não depende da tela).
+create table if not exists public.orcamento_historico (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  orcamento_id  uuid not null references public.orcamentos (id) on delete cascade,
+  status        text not null check (status in ('analise', 'aprovado', 'recusado')),
+  em            timestamptz not null default now()
+);
+
+create index if not exists orcamento_historico_idx on public.orcamento_historico (orcamento_id, em);
+
+create or replace function public.registrar_status()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into public.orcamento_historico (user_id, orcamento_id, status)
+    values (new.user_id, new.id, new.status);
+  elsif new.status is distinct from old.status then
+    insert into public.orcamento_historico (user_id, orcamento_id, status)
+    values (new.user_id, new.id, new.status);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists orcamentos_historico_status on public.orcamentos;
+create trigger orcamentos_historico_status
+  after insert or update of status on public.orcamentos
+  for each row execute function public.registrar_status();
+
+-- Liga o orçamento ao cliente. Se o cliente for apagado, o orçamento continua
+-- existindo (com o nome já copiado nele) e só perde o vínculo.
+alter table public.orcamentos
+  add column if not exists cliente_id uuid references public.clientes (id) on delete set null;
+
+-- ---------- Solicitações de orçamento (vêm do formulário público do site) ----------
+create table if not exists public.solicitacoes (
+  id            uuid primary key default gen_random_uuid(),
+  criada_em     timestamptz not null default now(),
+  nome          text not null default '' check (length(nome) <= 120),
+  telefone      text not null default '' check (length(telefone) <= 40),
+  tipo          text not null default '' check (length(tipo) <= 40),
+  servico       text not null default '' check (length(servico) <= 120),
+  regiao        text not null default '' check (length(regiao) <= 120),
+  descricao     text not null default '' check (length(descricao) <= 2000),
+  -- nova -> em_contato -> orcada (orçamento feito) ou descartada
+  status        text not null default 'nova' check (status in ('nova', 'em_contato', 'orcada', 'descartada')),
+  orcamento_id  uuid references public.orcamentos (id) on delete set null
+);
+
+create index if not exists solicitacoes_criada_idx on public.solicitacoes (criada_em desc);
+
+-- ---------- Atualiza "atualizado_em" automaticamente ----------
+create or replace function public.tocar_atualizado_em()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.atualizado_em = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists orcamentos_atualizado on public.orcamentos;
+create trigger orcamentos_atualizado
+  before update on public.orcamentos
+  for each row execute function public.tocar_atualizado_em();
+
+drop trigger if exists clientes_atualizado on public.clientes;
+create trigger clientes_atualizado
+  before update on public.clientes
+  for each row execute function public.tocar_atualizado_em();
+
+drop trigger if exists empresa_atualizado on public.empresa;
+create trigger empresa_atualizado
+  before update on public.empresa
+  for each row execute function public.tocar_atualizado_em();
+
+-- ---------- Segurança (RLS) ----------
+-- Sem isto, qualquer pessoa com a chave "anon" (que fica pública no site)
+-- leria tudo. Com RLS ligado, só quem está logado enxerga e altera
+-- as linhas que são suas (user_id = o próprio usuário).
+alter table public.orcamentos enable row level security;
+alter table public.empresa    enable row level security;
+alter table public.clientes   enable row level security;
+alter table public.orcamento_historico enable row level security;
+alter table public.solicitacoes enable row level security;
+
+-- ---------- Administradores ----------
+-- Só quem está nesta lista lê e gerencia as solicitações do site. Mesmo que alguém
+-- consiga criar uma conta (ex.: o cadastro for ligado por engano), não vê nada.
+-- Para incluir alguém:  insert into public.admins (user_id)
+--                       select id from auth.users where email = 'email@exemplo.com';
+create table if not exists public.admins (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  criado_em  timestamptz not null default now()
+);
+alter table public.admins enable row level security;
+revoke all on public.admins from anon, authenticated;
+grant select on public.admins to authenticated;
+drop policy if exists "admins: ve a si mesmo" on public.admins;
+-- cada um só consegue ver a própria linha (é assim que as regras abaixo checam "sou admin?")
+create policy "admins: ve a si mesmo" on public.admins
+  for select to authenticated using (user_id = (select auth.uid()));
+
+-- Solicitações: QUALQUER visitante pode ENVIAR uma (formulário do site), mas só entra como "nova",
+-- sem vínculo. Ler, mudar e apagar: só administradores.
+drop policy if exists "solicitacoes: visitante envia" on public.solicitacoes;
+drop policy if exists "solicitacoes: admin le"        on public.solicitacoes;
+drop policy if exists "solicitacoes: admin edita"     on public.solicitacoes;
+drop policy if exists "solicitacoes: admin apaga"     on public.solicitacoes;
+
+create policy "solicitacoes: visitante envia" on public.solicitacoes
+  for insert to anon, authenticated with check (status = 'nova' and orcamento_id is null);
+create policy "solicitacoes: admin le" on public.solicitacoes
+  for select to authenticated
+  using (exists (select 1 from public.admins a where a.user_id = (select auth.uid())));
+create policy "solicitacoes: admin edita" on public.solicitacoes
+  for update to authenticated
+  using (exists (select 1 from public.admins a where a.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.admins a where a.user_id = (select auth.uid())));
+create policy "solicitacoes: admin apaga" on public.solicitacoes
+  for delete to authenticated
+  using (exists (select 1 from public.admins a where a.user_id = (select auth.uid())));
+
+-- Histórico: o dono lê; o gatilho grava como o próprio usuário. Ninguém edita nem apaga à mão.
+drop policy if exists "historico: dono le"   on public.orcamento_historico;
+drop policy if exists "historico: dono cria" on public.orcamento_historico;
+create policy "historico: dono le" on public.orcamento_historico
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy "historico: dono cria" on public.orcamento_historico
+  for insert to authenticated with check (user_id = (select auth.uid()));
+
+drop policy if exists "clientes: dono le"    on public.clientes;
+drop policy if exists "clientes: dono cria"  on public.clientes;
+drop policy if exists "clientes: dono edita" on public.clientes;
+drop policy if exists "clientes: dono apaga" on public.clientes;
+
+create policy "clientes: dono le" on public.clientes
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy "clientes: dono cria" on public.clientes
+  for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "clientes: dono edita" on public.clientes
+  for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy "clientes: dono apaga" on public.clientes
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists "orcamentos: dono le"     on public.orcamentos;
+drop policy if exists "orcamentos: dono cria"   on public.orcamentos;
+drop policy if exists "orcamentos: dono edita"  on public.orcamentos;
+drop policy if exists "orcamentos: dono apaga"  on public.orcamentos;
+
+create policy "orcamentos: dono le" on public.orcamentos
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy "orcamentos: dono cria" on public.orcamentos
+  for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "orcamentos: dono edita" on public.orcamentos
+  for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy "orcamentos: dono apaga" on public.orcamentos
+  for delete to authenticated using (user_id = (select auth.uid()));
+
+drop policy if exists "empresa: dono le"    on public.empresa;
+drop policy if exists "empresa: dono cria"  on public.empresa;
+drop policy if exists "empresa: dono edita" on public.empresa;
+
+create policy "empresa: dono le" on public.empresa
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy "empresa: dono cria" on public.empresa
+  for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "empresa: dono edita" on public.empresa
+  for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+-- Permissões explícitas para quem está logado (funciona mesmo se o projeto foi criado
+-- com "Grant API access to new tables automatically" desmarcado). O RLS acima continua
+-- decidindo QUAIS linhas cada um vê.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.orcamentos, public.clientes, public.empresa, public.solicitacoes to authenticated;
+grant select, insert on public.orcamento_historico to authenticated;
+
+-- Visitantes sem login não têm acesso a nada destas tabelas.
+revoke all on public.orcamentos from anon;
+revoke all on public.empresa    from anon;
+revoke all on public.clientes   from anon;
+revoke all on public.orcamento_historico from anon;
+
+-- O visitante só pode INSERIR solicitações (nada de ler, editar ou apagar).
+revoke all on public.solicitacoes from anon;
+grant insert on public.solicitacoes to anon;
+
+-- ---------- Limite anti-spam do formulário público ----------
+-- No máximo 30 solicitações a cada 10 minutos (somando todos os visitantes).
+-- A função fica num schema privado, fora da API: ninguém de fora consegue chamá-la.
+create schema if not exists privado;
+revoke all on schema privado from public, anon, authenticated;
+
+create or replace function privado.limitar_solicitacoes()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (select count(*) from public.solicitacoes
+      where criada_em > now() - interval '10 minutes') >= 30 then
+    raise exception 'Muitas solicitações em pouco tempo. Tente mais tarde.' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function privado.limitar_solicitacoes() from public, anon, authenticated;
+
+drop trigger if exists solicitacoes_limite on public.solicitacoes;
+create trigger solicitacoes_limite
+  before insert on public.solicitacoes
+  for each row execute function privado.limitar_solicitacoes();
+
+-- A opção "Enable RLS on new tables automatically" do Supabase cria a função rls_auto_enable()
+-- com acesso público. Ela só precisa rodar nos bastidores, então ninguém de fora a chama.
+do $$
+begin
+  if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname = 'public' and p.proname = 'rls_auto_enable') then
+    revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+  end if;
+end;
+$$;

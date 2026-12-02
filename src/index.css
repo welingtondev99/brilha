@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+/* Design tokens — Brilha (ver docs/briefing.md, seção 7) */
+@theme {
+  --color-background: #090b0f;
+  --color-surface: #141922;
+  --color-surface-elevated: #1c232d;
+  --color-border: #252e3a;
+  --color-primary: #ffd600;
+  --color-primary-hover: #ffe44d;
+  --color-secondary: #ffaa00;
+  --color-technology: #35d9e8;
+  --color-text-primary: #f4f6fa;
+  --color-text-secondary: #9ba6b5;
+  --color-success: #36d399;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+
+  --font-heading: 'Space Grotesk', sans-serif;
+  --font-body: 'Manrope', sans-serif;
+  --font-technical: 'IBM Plex Mono', monospace;
+
+  --radius-card: 16px;
+  --radius-button: 8px;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-text-primary);
+    font-family: var(--font-body);
+  }
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+}
+
+/* Linha que vira fita de LED ao passar o mouse: a borda acende de leve,
+   uma luzinha corre por ela e cai uma sombra de luz bem discreta embaixo. */
+@keyframes led-travel {
+  from { background-position: -40% 0, 0 0; }
+  to { background-position: 140% 0, 0 0; }
+}
+
+.led-hover {
+  position: relative;
+  /* linha de cima com as pontas esmaecendo (no lugar de uma borda reta) */
+  background: linear-gradient(90deg, transparent 0%, var(--color-border) 14%, var(--color-border) 86%, transparent 100%) top / 100% 1px no-repeat;
+}
+.led-hover::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background-image:
+    linear-gradient(90deg, transparent, rgba(255, 228, 77, 0.95), transparent),
+    linear-gradient(rgba(255, 214, 0, 0.32), rgba(255, 214, 0, 0.32));
+  background-size: 28% 100%, 100% 100%;
+  background-repeat: no-repeat;
+  background-position: -40% 0, 0 0;
+  box-shadow: 0 0 8px rgba(255, 214, 0, 0.25);
+  /* pontas da linha somem suavemente, sem corte seco */
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 18%, #000 82%, transparent 100%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+.led-hover::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 44px;
+  background: linear-gradient(180deg, rgba(255, 214, 0, 0.07), transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 25%, #000 75%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 25%, #000 75%, transparent 100%);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.led-hover:hover::before,
+.led-hover:focus-within::before {
+  opacity: 1;
+  animation: led-travel 2.4s linear infinite;
+}
+.led-hover:hover::after,
+.led-hover:focus-within::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+  }
+  .led-hover:hover::before,
+  .led-hover:focus-within::before {
+    animation: none;
+  }
+}
