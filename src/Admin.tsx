@@ -51,6 +51,8 @@ function Campo({ label, children, className = '', obrigatorio = false }: { label
 
 type EditorProps = {
   inicial: Orcamento
+  // true quando abriu um orçamento já salvo (edição)
+  existente?: boolean
   empresa: Empresa
   onEmpresa: (e: Empresa) => void
   // Com Supabase: salva na nuvem. Sem Supabase: não existe (modo local).
@@ -66,7 +68,7 @@ type EditorProps = {
   onBaixou?: (o: Orcamento) => void
 }
 
-export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes, onCadastrarCliente, carregarHistorico, onVoltar, onSair, onBaixou }: EditorProps) {
+export default function Editor({ inicial, existente = false, empresa, onEmpresa, onSalvar, clientes, onCadastrarCliente, carregarHistorico, onVoltar, onSair, onBaixou }: EditorProps) {
   const [editEmpresa, setEditEmpresa] = useState(false)
   const [historico, setHistorico] = useState<Evento[]>([])
   const recarregarHistorico = useCallback(() => {
@@ -76,6 +78,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
   }, [carregarHistorico])
   useEffect(recarregarHistorico, [recarregarHistorico])
   const [o, setO] = useState<Orcamento>(inicial)
+  const [jaSalvo, setJaSalvo] = useState(existente)
   const [gerando, setGerando] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -100,6 +103,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
       const n = await onSalvar(o)
       const salvo = typeof n === 'number' ? { ...o, numero: n } : o
       setO(salvo)
+      setJaSalvo(true)
       setAviso({ ok: true, texto: `Orçamento nº ${pad(salvo.numero)} salvo.` })
       recarregarHistorico()
       return salvo
@@ -197,7 +201,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
           ) : (
             <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="h-9 w-auto" />
           )}
-          <span className="hidden font-technical text-xs uppercase tracking-widest text-text-secondary sm:inline">Orçamento · Nº {pad(o.numero)}</span>
+          <span className="hidden font-technical text-xs uppercase tracking-widest text-text-secondary sm:inline">{jaSalvo ? `Editando · Nº ${pad(o.numero)}` : 'Novo orçamento'}</span>
           <AcoesConta onSair={onSair} />
         </div>
       </header>
@@ -239,7 +243,8 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
           </section>
 
           <section className="rounded-[16px] border border-border bg-surface p-5">
-            <h2 className="text-lg font-semibold">Orçamento</h2>
+            <h2 className="text-lg font-semibold">{jaSalvo ? `Editando orçamento nº ${pad(o.numero)}` : 'Novo orçamento'}</h2>
+            {jaSalvo && <p className="mt-1 text-xs text-text-secondary">Altere o que precisar e toque em Salvar. O número continua o mesmo.</p>}
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <Campo label="Número (automático)">
                 <output className={`${campo} block cursor-default font-technical text-text-secondary`} aria-live="polite">
@@ -462,7 +467,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                 disabled={!o.cliente.trim() || salvando}
                 className="mt-3 w-full rounded-[8px] border border-primary px-4 py-2.5 text-sm text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {salvando ? 'Salvando…' : 'Salvar'}
+                {salvando ? 'Salvando…' : jaSalvo ? 'Salvar alterações' : 'Salvar'}
               </button>
             )}
             <button

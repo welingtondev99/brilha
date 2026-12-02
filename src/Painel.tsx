@@ -35,7 +35,7 @@ import {
 // Funciona com Supabase (login + nuvem) ou, sem as chaves, em modo local (dados só neste navegador).
 
 type Aba = 'inicio' | 'solicitacoes' | 'orcamentos' | 'clientes'
-type Tela = { tipo: 'lista' } | { tipo: 'editor'; chave: number; inicial: Orcamento }
+type Tela = { tipo: 'lista' } | { tipo: 'editor'; chave: number; inicial: Orcamento; existente: boolean }
 type Aviso = { ok: boolean; texto: string } | null
 
 const NOME_ABA: Record<Aba, string> = {
@@ -91,7 +91,7 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
   const abrir = (inicial: Orcamento, id?: string, solicitacao?: string) => {
     idRef.current = id
     solicitacaoRef.current = solicitacao
-    setTela({ tipo: 'editor', chave: ++chave.current, inicial })
+    setTela({ tipo: 'editor', chave: ++chave.current, inicial, existente: !!id })
   }
 
   // Novo orçamento em branco, a partir de um cliente ou a partir de uma solicitação do site.
@@ -206,6 +206,7 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
       <Editor
         key={tela.chave}
         inicial={tela.inicial}
+        existente={tela.existente}
         empresa={empresa}
         onEmpresa={onEmpresa}
         clientes={clientes}
@@ -275,7 +276,7 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
           )}
 
           {aba === 'inicio' && (
-            <Inicio lista={lista} solicitacoes={solicitacoes} clientes={clientes} irPara={irPara} onNovoOrcamento={() => novo()} onNovoCliente={() => irPara('clientes')} />
+            <Inicio lista={lista} solicitacoes={solicitacoes} clientes={clientes} irPara={irPara} onNovoOrcamento={() => novo()} onNovoCliente={() => irPara('clientes')} onEditar={abrirExistente} />
           )}
 
           {aba === 'solicitacoes' && (
@@ -324,6 +325,7 @@ function Inicio(p: {
   irPara: (a: Aba) => void
   onNovoOrcamento: () => void
   onNovoCliente: () => void
+  onEditar: (id: string) => void
 }) {
   const orc = p.lista ?? []
   const por = (s: Status) => orc.filter((r) => r.status === s)
@@ -390,12 +392,18 @@ function Inicio(p: {
           <ul className="mt-3 space-y-2">
             {orc.length === 0 && <li className="text-sm text-text-secondary">Nenhum orçamento ainda.</li>}
             {orc.slice(0, 5).map((r) => (
-              <li key={r.id} className="flex justify-between gap-3 rounded-[8px] border border-border bg-surface px-4 py-3 text-sm">
-                <span>
-                  <span className="font-technical text-xs text-text-secondary">Nº {String(r.numero).padStart(4, '0')}</span>
-                  <span className="ml-2 font-medium">{r.cliente || 'Sem cliente'}</span>
-                </span>
-                <span className="text-primary">{brl(r.total)}</span>
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => p.onEditar(r.id)}
+                  className="flex w-full justify-between gap-3 rounded-[8px] border border-border bg-surface px-4 py-3 text-left text-sm hover:border-primary"
+                >
+                  <span>
+                    <span className="font-technical text-xs text-text-secondary">Nº {String(r.numero).padStart(4, '0')}</span>
+                    <span className="ml-2 font-medium">{r.cliente || 'Sem cliente'}</span>
+                  </span>
+                  <span className="text-primary">{brl(r.total)}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -508,7 +516,7 @@ function Solicitacoes(p: {
               <div className="mt-4 flex flex-wrap gap-2">
                 {s.orcamentoId ? (
                   <button type="button" onClick={() => p.onAbrirOrcamento(s.orcamentoId!)} className={btnBorda}>
-                    Abrir orçamento
+                    Ver orçamento
                   </button>
                 ) : (
                   <button type="button" onClick={() => p.onOrcamento(s)} className="rounded-[8px] bg-primary px-3 py-1.5 text-sm font-semibold text-background hover:bg-primary-hover">
