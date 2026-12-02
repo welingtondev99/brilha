@@ -338,7 +338,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3">
-            <img src={`${import.meta.env.BASE_URL}logo.webp`} alt="Brilha" className="h-9 w-auto" />
+            <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="h-9 w-auto" />
             <span className="font-technical text-xs uppercase tracking-widest text-text-secondary">Painel · Orçamentos</span>
           </div>
           <div className="flex items-center gap-4 text-sm">

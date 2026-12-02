@@ -1,8 +1,8 @@
 // Service worker do Painel Brilha.
 // Segurança: só guarda arquivos do próprio site (HTML, JS, CSS, ícones).
 // Pedidos ao Supabase (dados, login) são de outro domínio e NUNCA passam pelo cache.
-const CACHE = 'brilha-painel-v1'
-const CASCA = ['./admin.html', './admin.webmanifest', './logo.webp', './icons/painel-192.png', './icons/painel-512.png']
+const CACHE = 'brilha-painel-v2'
+const CASCA = ['./admin.html', './admin.webmanifest', './logo-256.webp', './icons/painel-192.png', './icons/painel-512.png']
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CASCA)).then(() => self.skipWaiting()))

@@ -50,7 +50,7 @@ function Header() {
     <header className="fixed inset-x-0 top-0 z-50 border-b border-border/70 bg-background/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
         <a href="#inicio" className="flex items-center gap-3" aria-label="Brilha Serviços Elétricos — início">
-          <img src={`${import.meta.env.BASE_URL}logo.webp`} alt="" className="h-10 w-auto object-contain" />
+          <img src={`${import.meta.env.BASE_URL}logo-128.webp`} alt="" width={40} height={40} decoding="async" className="h-10 w-auto object-contain" />
           <span className="font-heading text-lg font-bold tracking-[0.12em]">BRILHA</span>
         </a>
 

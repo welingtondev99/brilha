@@ -233,19 +233,19 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
     <div className="min-h-screen bg-background text-text-primary lg:grid lg:grid-cols-[230px_1fr]">
       <aside className="border-b border-border lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-5 py-4 lg:block">
-          <img src={`${import.meta.env.BASE_URL}logo.webp`} alt="Brilha" className="h-10 w-auto lg:h-14" />
+          <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="h-10 w-auto lg:h-14" />
           <p className="font-technical text-[11px] uppercase tracking-widest text-text-secondary lg:mt-3">
             Painel{!modoNuvem && ' · modo local'}
           </p>
         </div>
-        <nav aria-label="Seções do painel" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:px-3 lg:pb-0">
+        <nav aria-label="Seções do painel" className="grid grid-cols-2 gap-1 px-3 pb-3 sm:grid-cols-4 lg:flex lg:flex-col lg:px-3 lg:pb-0">
           {(Object.keys(NOME_ABA) as Aba[]).map((a) => (
             <button
               key={a}
               type="button"
               onClick={() => irPara(a)}
               aria-current={aba === a ? 'page' : undefined}
-              className={`flex items-center justify-between gap-3 whitespace-nowrap rounded-[8px] px-3 py-2 text-left text-sm font-medium ${aba === a ? 'bg-primary/10 text-primary' : 'text-text-secondary hover:bg-surface hover:text-text-primary'}`}
+              className={`flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[8px] px-3 py-2 text-sm font-medium lg:justify-between lg:text-left ${aba === a ? 'bg-primary/10 text-primary' : 'text-text-secondary hover:bg-surface hover:text-text-primary'}`}
             >
               {NOME_ABA[a]}
               {a === 'solicitacoes' && novas > 0 && (

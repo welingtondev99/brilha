@@ -111,3 +111,14 @@
     animation: none;
   }
 }
+
+/* Celular/tablet: campos com letra de 16px. Abaixo disso o iPhone (e alguns Android)
+   dá zoom automático ao tocar no campo. Fora de camada para vencer o text-sm do Tailwind.
+   O zoom com os dedos continua liberado (acessibilidade). */
+@media (pointer: coarse), (max-width: 1023px) {
+  input:not([type='range']):not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

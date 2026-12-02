@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, useMemo } from 'react'
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import Scene2D from './Scene2D'
 
@@ -35,14 +35,35 @@ class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, {
 export default function LabScene({ resetSignal, ...light }: Props) {
   const webgl = useMemo(hasWebGL, [])
   const flat = <Scene2D {...light} />
+  // O 3D (three.js, ~250 KB comprimido + compilação de shaders) só carrega quando a
+  // seção chega perto da tela. Antes ele carregava junto com a página e travava a
+  // animação da logo no celular.
+  const caixa = useRef<HTMLDivElement>(null)
+  const [perto, setPerto] = useState(false)
+  useEffect(() => {
+    const el = caixa.current
+    if (!el || !webgl) return
+    const io = new IntersectionObserver(
+      (es) => {
+        if (es.some((e) => e.isIntersecting)) {
+          setPerto(true)
+          io.disconnect()
+        }
+      },
+      { rootMargin: '400px 0px' },
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [webgl])
 
   return (
     <div
+      ref={caixa}
       className="relative aspect-[4/3] overflow-hidden rounded-card border border-border bg-background"
       role="img"
       aria-label={`Sala iluminada em ${light.kelvin} K`}
     >
-      {webgl ? (
+      {webgl && perto ? (
         <Boundary fallback={flat}>
           <Suspense fallback={flat}>
             <Room3D {...light} resetSignal={resetSignal} />

@@ -65,7 +65,7 @@ function Login() {
   return (
     <div className="grid min-h-screen place-items-center bg-background px-5 text-text-primary">
       <form onSubmit={entrar} className="w-full max-w-sm rounded-[16px] border border-border bg-surface p-6">
-        <img src={`${import.meta.env.BASE_URL}logo.webp`} alt="Brilha" className="mx-auto h-16 w-auto" />
+        <img src={`${import.meta.env.BASE_URL}logo-256.webp`} alt="Brilha" className="mx-auto h-16 w-auto" />
         <h1 className="mt-4 text-center text-lg font-semibold">Painel de orçamentos</h1>
         <label className="mt-6 block">
           <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">E-mail</span>
