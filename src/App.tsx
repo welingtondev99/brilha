@@ -194,7 +194,7 @@ function LightingLab() {
         <div>
           <LabScene kelvin={kelvin} strip={strip} spots={spots} intensity={intensity} resetSignal={resetSignal} />
           <div className="mt-3 flex items-center justify-between gap-4">
-            <p className="text-xs text-text-secondary">Arraste a cena para girar a câmera.</p>
+            <p className="text-xs text-text-secondary">Arraste a cena para olhar em volta.</p>
             <button
               type="button"
               onClick={() => setResetSignal((n) => n + 1)}
