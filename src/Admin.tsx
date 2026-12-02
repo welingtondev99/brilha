@@ -54,7 +54,8 @@ type EditorProps = {
   empresa: Empresa
   onEmpresa: (e: Empresa) => void
   // Com Supabase: salva na nuvem. Sem Supabase: não existe (modo local).
-  onSalvar?: (o: Orcamento) => Promise<void>
+  // Devolve o número final (pode mudar se outro aparelho usou o mesmo número ao mesmo tempo)
+  onSalvar?: (o: Orcamento) => Promise<number | void>
   // Cadastro de clientes (só existe com Supabase)
   clientes?: Cliente[]
   onCadastrarCliente?: (c: ClienteForm) => Promise<Cliente>
@@ -78,6 +79,8 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
   const [gerando, setGerando] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
+  // resposta do "Cadastrar este cliente", mostrada logo abaixo do campo
+  const [avisoCliente, setAvisoCliente] = useState<{ ok: boolean; texto: string } | null>(null)
 
   const subtotal = useMemo(() => subtotalItens(o.itens), [o.itens])
   const total = calcularTotal(o)
@@ -88,29 +91,31 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
   const setItem = (id: number, patch: Partial<Item>) =>
     setO((p) => ({ ...p, itens: p.itens.map((i) => (i.id === id ? { ...i, ...patch } : i)) }))
 
-  // Devolve true se salvou (ou se não há nuvem para salvar).
-  const salvar = async (): Promise<boolean> => {
-    if (!onSalvar) return true
+  // Devolve o orçamento como ficou salvo (com o número final), ou null se não salvou.
+  const salvar = async (): Promise<Orcamento | null> => {
+    if (!onSalvar) return o
     setSalvando(true)
     setAviso(null)
     try {
-      await onSalvar(o)
-      setAviso({ ok: true, texto: 'Orçamento salvo.' })
+      const n = await onSalvar(o)
+      const salvo = typeof n === 'number' ? { ...o, numero: n } : o
+      setO(salvo)
+      setAviso({ ok: true, texto: `Orçamento nº ${pad(salvo.numero)} salvo.` })
       recarregarHistorico()
-      return true
+      return salvo
     } catch (e) {
       setAviso({ ok: false, texto: e instanceof Error ? e.message : 'Não foi possível salvar.' })
-      return false
+      return null
     } finally {
       setSalvando(false)
     }
   }
 
   // Baixar ou enviar o PDF sempre salva antes, para nenhum orçamento enviado ficar fora da lista.
-  const avisoSalvo = (salvo: boolean, acao: string) =>
+  const avisoSalvo = (salvo: Orcamento | null, acao: string) =>
     setAviso(
       salvo
-        ? { ok: true, texto: onSalvar ? `Orçamento salvo. ${acao}` : acao }
+        ? { ok: true, texto: onSalvar ? `Orçamento nº ${pad(salvo.numero)} salvo. ${acao}` : acao }
         : { ok: false, texto: `${acao} Mas o orçamento NÃO foi salvo: toque em "Salvar" para tentar de novo.` },
     )
 
@@ -118,9 +123,9 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
     setGerando(true)
     try {
       const salvo = await salvar()
-      await baixarPdf(o, empresa)
+      await baixarPdf(salvo ?? o, empresa)
       avisoSalvo(salvo, 'PDF baixado.')
-      onBaixou?.(o)
+      onBaixou?.(salvo ?? o)
     } finally {
       setGerando(false)
     }
@@ -131,7 +136,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
     try {
       const salvo = await salvar()
       avisoSalvo(salvo, 'PDF gerado para o WhatsApp.')
-      await envio.enviar(() => prepararEnvioWhats(o, empresa))
+      await envio.enviar(() => prepararEnvioWhats(salvo ?? o, empresa))
     } finally {
       setGerando(false)
     }
@@ -156,12 +161,13 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
   // Cadastra como cliente o que foi digitado à mão no orçamento
   const cadastrarEste = async () => {
     if (!onCadastrarCliente || !o.cliente.trim()) return
+    setAvisoCliente(null)
     try {
       const c = await onCadastrarCliente({ nome: o.cliente, telefone: o.contato, email: '', cep: '', endereco: o.local, observacoes: '' })
       set('clienteId', c.id)
-      setAviso({ ok: true, texto: `${c.nome} foi cadastrado em Clientes.` })
+      setAvisoCliente({ ok: true, texto: `${c.nome} foi cadastrado em Clientes e ligado a este orçamento.` })
     } catch (e) {
-      setAviso({ ok: false, texto: e instanceof Error ? e.message : 'Não foi possível cadastrar.' })
+      setAvisoCliente({ ok: false, texto: e instanceof Error ? e.message : 'Não foi possível cadastrar.' })
     }
   }
 
@@ -171,7 +177,14 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
     setAviso(null)
   }
 
-  const pronto = o.cliente.trim() && o.itens.some((i) => i.descricao.trim() && valorItem(i, o.itens) > 0)
+  // O que falta para liberar o PDF (mostrado perto dos botões)
+  const temItem = o.itens.some((i) => i.descricao.trim() && valorItem(i, o.itens) > 0)
+  const falta = [
+    !o.cliente.trim() && 'nome do cliente',
+    !temItem && !o.itens.some((i) => i.descricao.trim()) && 'descrição de um item',
+    !temItem && 'valor de um item',
+  ].filter(Boolean) as string[]
+  const pronto = falta.length === 0
 
   return (
     <div className="min-h-screen bg-background text-text-primary">
@@ -228,8 +241,10 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
           <section className="rounded-[16px] border border-border bg-surface p-5">
             <h2 className="text-lg font-semibold">Orçamento</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
-              <Campo label="Número">
-                <input type="number" min={1} className={campo} value={o.numero} onChange={(e) => set('numero', Number(e.target.value) || 1)} />
+              <Campo label="Número (automático)">
+                <output className={`${campo} block cursor-default font-technical text-text-secondary`} aria-live="polite">
+                  {pad(o.numero)}
+                </output>
               </Campo>
               <Campo label="Data">
                 <input type="date" className={campo} value={o.data} onChange={(e) => set('data', e.target.value)} />
@@ -254,12 +269,25 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                   className={campo}
                   placeholder="Nome do cliente ou empresa"
                   value={o.cliente}
-                  onChange={(e) => setO((p) => ({ ...p, cliente: e.target.value, clienteId: null }))}
+                  onChange={(e) => {
+                    setAvisoCliente(null)
+                    setO((p) => ({ ...p, cliente: e.target.value, clienteId: null }))
+                  }}
                 />
                 {onCadastrarCliente && !o.clienteId && o.cliente.trim() && (
-                  <button type="button" onClick={cadastrarEste} className="mt-2 text-xs text-primary hover:underline">
+                  <button
+                    type="button"
+                    onClick={cadastrarEste}
+                    className="mt-2 min-h-10 rounded-[8px] border border-primary/50 px-3 text-sm text-primary hover:bg-primary/10"
+                  >
                     + Cadastrar este cliente em Clientes
                   </button>
+                )}
+                {avisoCliente && (
+                  <span role="status" className={`mt-2 block text-sm ${avisoCliente.ok ? 'text-success' : 'text-error'}`}>
+                    {avisoCliente.ok ? '✓ ' : ''}
+                    {avisoCliente.texto}
+                  </span>
                 )}
               </Campo>
               <Campo label="Contato" className="sm:col-span-1">
@@ -272,14 +300,17 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
           </section>
 
           <section className="rounded-[16px] border border-border bg-surface p-5">
-            <h2 className="text-lg font-semibold">Itens</h2>
+            <h2 className="text-lg font-semibold">
+              Itens<span className="ml-0.5 text-error" aria-hidden="true">*</span>
+            </h2>
+            <p className="mt-1 text-xs text-text-secondary">Pelo menos um item com descrição e valor.</p>
             <div className="mt-4 space-y-4">
               {o.itens.map((i, n) => (
                 <div key={i.id} className="grid grid-cols-2 gap-3 rounded-[8px] border border-border p-3 sm:grid-cols-[1fr_80px_110px_120px_auto]">
                   <input
                     aria-label={`Descrição do item ${n + 1}`}
                     className={`${campo} col-span-2 sm:col-span-1`}
-                    placeholder={`Item ${n + 1} — descrição do serviço`}
+                    placeholder={`Item ${n + 1} — descrição do serviço *`}
                     value={i.descricao}
                     onChange={(e) => setItem(i.id, { descricao: e.target.value })}
                   />
@@ -311,7 +342,7 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
                       min={0}
                       step="0.01"
                       className={campo}
-                      placeholder="Valor unit. (R$)"
+                      placeholder="Valor unit. (R$) *"
                       value={i.valor || ''}
                       onChange={(e) => setItem(i.id, { valor: Number(e.target.value) || 0 })}
                     />
@@ -406,7 +437,11 @@ export default function Editor({ inicial, empresa, onEmpresa, onSalvar, clientes
               </p>
             )}
             <AvisoEnvio envio={envio} />
-            {!pronto && <p className="mt-2 text-xs text-text-secondary">Preencha o cliente e ao menos um item com valor.</p>}
+            {!pronto && (
+              <p className="mt-3 rounded-[8px] border border-warning/40 px-3 py-2 text-sm text-warning">
+                Para liberar o PDF, falta: {falta.join(', ')}.
+              </p>
+            )}
             {onSalvar && (
               <label className="mt-5 block">
                 <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">Situação</span>

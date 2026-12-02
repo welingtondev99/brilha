@@ -221,13 +221,15 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
           recarregar()
         }}
         onSalvar={async (o) => {
-          // 1º salvamento cria; os seguintes atualizam o mesmo registro
-          idRef.current = await salvarOrcamento(o, idRef.current)
+          // 1º salvamento cria (o banco dá o número); os seguintes atualizam o mesmo registro
+          const salvo = await salvarOrcamento(o, idRef.current)
+          idRef.current = salvo.id
           // se veio de uma solicitação do site, ela passa a "orçamento feito" e fica ligada a este orçamento
           if (solicitacaoRef.current) {
             await atualizarSolicitacao(solicitacaoRef.current, { status: 'orcada', orcamentoId: idRef.current })
             solicitacaoRef.current = undefined
           }
+          return salvo.numero
         }}
       />
     )

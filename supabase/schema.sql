@@ -319,6 +319,49 @@ create trigger solicitacoes_limite
   before insert on public.solicitacoes
   for each row execute function privado.limitar_solicitacoes();
 
+-- ---------- Numeração automática dos orçamentos ----------
+-- Começa em 1001 e só sobe: um número usado nunca volta, mesmo se o orçamento for excluído.
+create table if not exists public.numeracao (
+  user_id  uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  ultimo   integer not null default 1000
+);
+alter table public.numeracao enable row level security;
+drop policy if exists "numeracao: dono le" on public.numeracao;
+create policy "numeracao: dono le" on public.numeracao
+  for select to authenticated using (user_id = (select auth.uid()));
+revoke all on public.numeracao from anon, authenticated;
+grant select on public.numeracao to authenticated;
+
+create or replace function privado.numerar_orcamento()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  maior integer;
+  n integer;
+begin
+  if tg_op = 'UPDATE' then
+    new.numero := old.numero; -- depois de criado, o número não muda
+    return new;
+  end if;
+  select coalesce(max(numero), 0) into maior from public.orcamentos where user_id = new.user_id;
+  insert into public.numeracao as c (user_id, ultimo)
+  values (new.user_id, greatest(1000, maior) + 1)
+  on conflict (user_id) do update set ultimo = greatest(c.ultimo, maior) + 1
+  returning ultimo into n;
+  new.numero := n;
+  return new;
+end;
+$$;
+revoke all on function privado.numerar_orcamento() from public, anon, authenticated;
+
+drop trigger if exists orcamentos_numerar on public.orcamentos;
+create trigger orcamentos_numerar
+  before insert or update on public.orcamentos
+  for each row execute function privado.numerar_orcamento();
+
 -- A opção "Enable RLS on new tables automatically" do Supabase cria a função rls_auto_enable()
 -- com acesso público. Ela só precisa rodar nos bastidores, então ninguém de fora a chama.
 do $$

@@ -163,6 +163,7 @@ type BancoLocal = {
   historico: HistLocal[]
   solicitacoes: Solicitacao[]
   empresa?: Empresa
+  ultimoNumero?: number // contador que só sobe (nunca reaproveita número excluído)
 }
 
 const KEY_LOCAL = 'brilha-painel-local'
@@ -256,48 +257,52 @@ export async function carregarOrcamento(id: string): Promise<Orcamento> {
   return doBanco(data as Linha)
 }
 
-// A numeração começa em 1001 (o primeiro orçamento é o nº 1001); depois segue em sequência.
+// Numeração automática: começa em 1001 e só sobe. Um número usado nunca volta,
+// mesmo que o orçamento seja excluído. Na nuvem, quem dá o número é o banco
+// (contador na tabela "numeracao"), na hora de criar o orçamento.
 const PRIMEIRO_NUMERO = 1001
-const seguinte = (maior: number) => Math.max(PRIMEIRO_NUMERO - 1, maior) + 1
 
+// Prévia do número que o próximo orçamento vai receber
 export async function proximoNumero(): Promise<number> {
-  if (!supabase) return seguinte(Math.max(0, ...lerLocal().orcamentos.map((o) => o.numero)))
-  const { data, error } = await supabase.from('orcamentos').select('numero').order('numero', { ascending: false }).limit(1)
-  if (error) throw new Error('Não foi possível calcular o próximo número.')
-  return seguinte(data?.[0]?.numero ?? 0)
-}
-
-const erroNumero = (n: number) => new Error(`Já existe um orçamento com o número ${n}. Troque o número.`)
-
-// Cria (sem id) ou atualiza (com id). Devolve o id do registro.
-export async function salvarOrcamento(o: Orcamento, id?: string): Promise<string> {
   if (!supabase) {
     const d = lerLocal()
-    const dados = paraBanco(o)
-    if (d.orcamentos.some((x) => x.numero === o.numero && x.id !== id)) throw erroNumero(o.numero)
+    return Math.max(PRIMEIRO_NUMERO - 1, d.ultimoNumero ?? 0, ...d.orcamentos.map((o) => o.numero)) + 1
+  }
+  const [c, o] = await Promise.all([
+    supabase.from('numeracao').select('ultimo').maybeSingle(),
+    supabase.from('orcamentos').select('numero').order('numero', { ascending: false }).limit(1),
+  ])
+  if (o.error) throw new Error('Não foi possível calcular o próximo número.')
+  return Math.max(PRIMEIRO_NUMERO - 1, c.data?.ultimo ?? 0, o.data?.[0]?.numero ?? 0) + 1
+}
+
+// Cria (sem id) ou atualiza (com id). Devolve o id e o número final do orçamento.
+export async function salvarOrcamento(o: Orcamento, id?: string): Promise<{ id: string; numero: number }> {
+  if (!supabase) {
+    const d = lerLocal()
     if (id) {
       const i = d.orcamentos.findIndex((x) => x.id === id)
       if (i < 0) throw new Error('Orçamento não encontrado.')
+      const numero = d.orcamentos[i].numero // o número não muda depois de criado
       if (d.orcamentos[i].status !== o.status) d.historico.push({ id: novoId(), orcamento_id: id, status: o.status, em: agora() })
-      d.orcamentos[i] = { ...d.orcamentos[i], ...dados, atualizado_em: agora() }
+      d.orcamentos[i] = { ...d.orcamentos[i], ...paraBanco(o), numero, atualizado_em: agora() }
       gravarLocal(d)
-      return id
+      return { id, numero }
     }
+    const numero = Math.max(PRIMEIRO_NUMERO - 1, d.ultimoNumero ?? 0, ...d.orcamentos.map((x) => x.numero)) + 1
+    d.ultimoNumero = numero
     const novo = novoId()
-    d.orcamentos.push({ id: novo, ...dados, atualizado_em: agora() })
+    d.orcamentos.push({ id: novo, ...paraBanco(o), numero, atualizado_em: agora() })
     d.historico.push({ id: novoId(), orcamento_id: novo, status: o.status, em: agora() })
     gravarLocal(d)
-    return novo
+    return { id: novo, numero }
   }
   const q = id
-    ? supabase.from('orcamentos').update(paraBanco(o)).eq('id', id).select('id').single()
-    : supabase.from('orcamentos').insert(paraBanco(o)).select('id').single()
+    ? supabase.from('orcamentos').update(paraBanco(o)).eq('id', id).select('id, numero').single()
+    : supabase.from('orcamentos').insert(paraBanco(o)).select('id, numero').single()
   const { data, error } = await q
-  if (error) {
-    if (error.code === '23505') throw erroNumero(o.numero)
-    throw new Error('Não foi possível salvar. Tente de novo.')
-  }
-  return data.id
+  if (error || !data) throw new Error('Não foi possível salvar. Tente de novo.')
+  return { id: data.id, numero: data.numero }
 }
 
 export async function excluirOrcamento(id: string): Promise<void> {
