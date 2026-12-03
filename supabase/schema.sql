@@ -61,6 +61,13 @@ alter table public.clientes add column if not exists cep text not null default '
 alter table public.orcamentos
   add column if not exists status text not null default 'analise'
   check (status in ('analise', 'aprovado', 'recusado'));
+-- Formato do orçamento: título, descrição dos serviços (texto livre) e valores
+-- resumidos (mão de obra + materiais = total)
+alter table public.orcamentos
+  add column if not exists titulo text not null default '' check (length(titulo) <= 150),
+  add column if not exists escopo text not null default '' check (length(escopo) <= 10000),
+  add column if not exists mao_de_obra numeric(12, 2) not null default 0 check (mao_de_obra >= 0),
+  add column if not exists materiais numeric(12, 2) not null default 0 check (materiais >= 0);
 
 -- ---------- Histórico de situação dos orçamentos ----------
 -- Cada vez que um orçamento é criado ou muda de situação, entra uma linha aqui

@@ -2,6 +2,7 @@ import { supabase } from './supabase.ts'
 
 export type Item = { id: number; descricao: string; qtd: number; un: string; valor: number }
 
+
 export type Empresa = {
   nome: string
   cnpj: string
@@ -9,6 +10,7 @@ export type Empresa = {
   email: string
   instagram: string
   cidade: string
+  responsavel: string
 }
 
 export type Status = 'analise' | 'aprovado' | 'recusado'
@@ -43,6 +45,14 @@ export type Orcamento = {
   cliente: string
   contato: string
   local: string
+  // ex.: "Substituição de luminárias" -> no PDF: "ORÇAMENTO – SUBSTITUIÇÃO DE LUMINÁRIAS"
+  titulo: string
+  // "Descrição dos serviços": texto livre. No PDF, linhas "1. Área..." viram títulos
+  // e linhas "- ..." viram tópicos.
+  escopo: string
+  maoDeObra: number
+  materiais: number
+  // itens com valor (formato antigo; os orçamentos novos usam descrição + mão de obra/materiais)
   itens: Item[]
   desconto: number
   prazo: string
@@ -68,6 +78,7 @@ export const EMPRESA_PADRAO: Empresa = {
   email: 'brilhaservicoseletricosoficial@gmail.com',
   instagram: '@brilhaservicoseletricos',
   cidade: 'Brasília e entorno',
+  responsavel: 'Jardiel Ferreira de Souza',
 }
 
 // Data de hoje no fuso do computador (toISOString usaria UTC e erraria à noite).
@@ -78,6 +89,9 @@ export const hoje = () => {
 
 let seq = 1
 export const novoItem = (): Item => ({ id: seq++, descricao: '', qtd: 1, un: 'un', valor: 0 })
+export const OBSERVACAO_PADRAO =
+  'Os valores contemplam a mão de obra e o fornecimento dos materiais descritos neste orçamento.'
+
 
 export const orcamentoVazio = (numero: number): Orcamento => ({
   clienteId: null,
@@ -88,11 +102,15 @@ export const orcamentoVazio = (numero: number): Orcamento => ({
   cliente: '',
   contato: '',
   local: '',
-  itens: [novoItem()],
+  titulo: '',
+  escopo: '',
+  maoDeObra: 0,
+  materiais: 0,
+  itens: [],
   desconto: 0,
   prazo: '',
   pagamento: '',
-  observacoes: '',
+  observacoes: OBSERVACAO_PADRAO,
 })
 
 // Item em "%" é calculado sobre a soma dos outros itens (ex.: taxa de mobilização 10%).
@@ -101,7 +119,8 @@ export const baseItens = (itens: Item[]) => centavos(itens.filter((i) => i.un !=
 export const valorItem = (i: Item, itens: Item[]) => centavos(i.un === '%' ? (baseItens(itens) * i.qtd) / 100 : i.qtd * i.valor)
 export const subtotalItens = (itens: Item[]) => centavos(itens.reduce((s, i) => s + valorItem(i, itens), 0))
 
-export const calcularTotal = (o: Pick<Orcamento, 'itens' | 'desconto'>) => Math.max(0, subtotalItens(o.itens) - o.desconto)
+export const calcularTotal = (o: Pick<Orcamento, 'itens' | 'desconto' | 'maoDeObra' | 'materiais'>) =>
+  Math.max(0, centavos(o.maoDeObra + o.materiais + subtotalItens(o.itens) - o.desconto))
 
 // ---------------------------------------------------------------
 // Solicitações de orçamento (pedidos que chegam pelo formulário do site)
@@ -148,6 +167,10 @@ type Linha = {
   cliente: string
   contato: string
   local_obra: string
+  titulo: string | null
+  escopo: string | null
+  mao_de_obra: number | string | null
+  materiais: number | string | null
   itens: Omit<Item, 'id'>[]
   desconto: number
   prazo: string
@@ -191,7 +214,11 @@ function doBanco(l: Linha): Orcamento {
     contato: l.contato,
     local: l.local_obra,
     // o id dos itens só existe na tela (chave do React); é gerado de novo ao abrir
-    itens: (l.itens.length ? l.itens : [{ descricao: '', qtd: 1, un: 'un', valor: 0 }]).map((i) => ({
+    titulo: l.titulo ?? '',
+    escopo: l.escopo ?? '',
+    maoDeObra: Number(l.mao_de_obra) || 0,
+    materiais: Number(l.materiais) || 0,
+    itens: (l.itens ?? []).map((i) => ({
       id: novoItem().id,
       descricao: i.descricao ?? '',
       qtd: Number(i.qtd) || 0,
@@ -215,7 +242,13 @@ function paraBanco(o: Orcamento) {
     cliente: o.cliente.trim(),
     contato: o.contato.trim(),
     local_obra: o.local.trim(),
-    itens: o.itens.map(({ descricao, qtd, un, valor }) => ({ descricao, qtd, un, valor })),
+    titulo: o.titulo.trim(),
+    escopo: o.escopo.trim(),
+    mao_de_obra: o.maoDeObra,
+    materiais: o.materiais,
+    itens: o.itens
+      .filter((i) => i.descricao.trim() || i.valor > 0)
+      .map(({ descricao, qtd, un, valor }) => ({ descricao, qtd, un, valor })),
     desconto: o.desconto,
     total: calcularTotal(o),
     prazo: o.prazo,

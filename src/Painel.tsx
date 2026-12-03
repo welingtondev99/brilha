@@ -110,7 +110,8 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
         o.cliente = s.nome
         o.contato = s.telefone
         o.local = s.regiao
-        o.itens[0].descricao = [s.servico, s.descricao].filter(Boolean).join(' — ')
+        o.titulo = s.servico
+        o.escopo = s.descricao
       }
       abrir(o, undefined, s?.id)
     } catch (e) {

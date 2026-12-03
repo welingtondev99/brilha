@@ -25,9 +25,8 @@ async function carregarLogo(): Promise<{ dataUrl: string; w: number; h: number }
 }
 
 export async function gerarPdf(o: Orcamento, e: Empresa): Promise<{ blob: Blob; nome: string }> {
-  const subtotal = subtotalItens(o.itens)
+  const antigos = subtotalItens(o.itens)
   const total = calcularTotal(o)
-  const base = baseItens(o.itens)
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
   const W = 210
   const M = 16
@@ -83,89 +82,159 @@ export async function gerarPdf(o: Orcamento, e: Empresa): Promise<{ blob: Blob; 
   const y1 = bloco('Cliente', [o.cliente || '—', o.contato, o.local], M, 84)
   const y2 = bloco(
     'Prestador',
-    [e.nome, `CNPJ ${e.cnpj}`, e.telefone, e.email, e.cidade],
+    [e.nome, `CNPJ: ${e.cnpj}`, e.responsavel && `Responsável: ${e.responsavel}`, e.telefone, e.email],
     W / 2 + 4,
     84,
   )
   y = Math.max(y1, y2) + 4
 
-  // Tabela de itens
+  // Quebra de página quando o próximo pedaço não cabe
+  const garantir = (altura: number) => {
+    if (y + altura > 276) {
+      doc.addPage()
+      y = 20
+    }
+  }
+  const tituloSecao = (t: string) => {
+    garantir(14)
+    doc.setFillColor(...OURO)
+    doc.rect(M, y - 3.6, 1.4, 5, 'F')
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(11)
+    doc.setTextColor(20, 24, 32)
+    doc.text(t.toUpperCase(), M + 4, y)
+    y += 7
+  }
+
+  // Título: "ORÇAMENTO – SUBSTITUIÇÃO DE LUMINÁRIAS"
+  if (o.titulo.trim()) {
+    y += 2
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(14)
+    doc.setTextColor(20, 24, 32)
+    const linhas = doc.splitTextToSize(`ORÇAMENTO – ${o.titulo.trim().toUpperCase()}`, W - 2 * M) as string[]
+    doc.text(linhas, W / 2, y, { align: 'center' })
+    y += linhas.length * 6.5
+    doc.setDrawColor(225, 229, 235)
+    doc.setLineWidth(0.3)
+    doc.line(M, y - 2, W - M, y - 2)
+    y += 6
+  }
+
+  // Descrição dos serviços (texto livre):
+  //   "1. Área interna"  -> título em negrito
+  //   "- Trocar luminárias" -> tópico com marcador
+  if (o.escopo.trim()) {
+    tituloSecao('Descrição dos serviços')
+    doc.setTextColor(20, 24, 32)
+    for (const bruta of o.escopo.split(/\r?\n/)) {
+      const l = bruta.trim()
+      if (!l) {
+        y += 2
+        continue
+      }
+      if (/^\d+[.)]\s+\S/.test(l)) {
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(10.5)
+        const partes = doc.splitTextToSize(l, W - 2 * M) as string[]
+        garantir(4 + partes.length * 5.2)
+        y += 2.5
+        doc.text(partes, M, y)
+        y += partes.length * 5.2 + 0.8
+        continue
+      }
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(10)
+      const topico = l.match(/^[-•*–]\s*(.*)$/)
+      if (topico) {
+        const partes = doc.splitTextToSize(topico[1], W - 2 * M - 9) as string[]
+        garantir(partes.length * 5)
+        doc.text('•', M + 3, y)
+        doc.text(partes, M + 7, y)
+        y += partes.length * 5
+      } else {
+        const partes = doc.splitTextToSize(l, W - 2 * M) as string[]
+        garantir(partes.length * 5)
+        doc.text(partes, M, y)
+        y += partes.length * 5
+      }
+    }
+    y += 6
+  }
+
+  // Itens com valor (só orçamentos do formato antigo)
   const itens = o.itens.filter((i) => i.descricao.trim() || i.valor > 0 || (i.un === '%' && i.qtd > 0))
+  if (itens.length) {
+    const base = baseItens(o.itens)
+    autoTable(doc, {
+      startY: y,
+      margin: { left: M, right: M },
+      head: [['#', 'Descrição', 'Qtd', 'Un', 'Valor unit.', 'Subtotal']],
+      body: itens.map((i, n) => [
+        String(n + 1),
+        i.descricao,
+        i.un === '%' ? `${String(i.qtd).replace('.', ',')}%` : String(i.qtd).replace('.', ','),
+        i.un,
+        i.un === '%' ? `sobre ${brl(base)}` : brl(i.valor),
+        brl(valorItem(i, o.itens)),
+      ]),
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.6, lineColor: [225, 229, 235], lineWidth: 0.2, textColor: [20, 24, 32] },
+      headStyles: { fillColor: PRETO, textColor: OURO, fontStyle: 'bold', lineColor: PRETO },
+      columnStyles: {
+        0: { cellWidth: 9, halign: 'center' },
+        2: { cellWidth: 16, halign: 'right' },
+        3: { cellWidth: 12, halign: 'center' },
+        4: { cellWidth: 30, halign: 'right' },
+        5: { cellWidth: 32, halign: 'right' },
+      },
+      didParseCell: (d) => {
+        if (d.section === 'head') d.cell.styles.halign = d.column.index === 1 ? 'left' : [0, 3].includes(d.column.index) ? 'center' : 'right'
+      },
+      alternateRowStyles: { fillColor: [248, 249, 251] },
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = (doc as any).lastAutoTable.finalY + 8
+  }
+
+  // Valores do orçamento: Mão de obra | Materiais | Valor total
+  garantir(48)
+  tituloSecao('Valores do orçamento')
+  const valores: [string, string][] = []
+  if (o.maoDeObra > 0) valores.push(['Mão de obra', brl(o.maoDeObra)])
+  if (o.materiais > 0) valores.push(['Materiais', brl(o.materiais)])
+  if (antigos > 0) valores.push([itens.length ? 'Itens' : 'Outros', brl(antigos)])
+  if (o.desconto > 0) valores.push(['Desconto', `- ${brl(o.desconto)}`])
   autoTable(doc, {
     startY: y,
     margin: { left: M, right: M },
-    head: [['#', 'Descrição', 'Qtd', 'Un', 'Valor unit.', 'Subtotal']],
-    body: itens.map((i, n) => [
-      String(n + 1),
-      i.descricao,
-      i.un === '%' ? `${String(i.qtd).replace('.', ',')}%` : String(i.qtd).replace('.', ','),
-      i.un,
-      i.un === '%' ? `sobre ${brl(base)}` : brl(i.valor),
-      brl(valorItem(i, o.itens)),
-    ]),
+    head: [['Descrição', 'Valor']],
+    body: valores,
+    foot: [['Valor total', brl(total)]],
     theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 2.6, lineColor: [225, 229, 235], lineWidth: 0.2, textColor: [20, 24, 32] },
-    headStyles: { fillColor: PRETO, textColor: OURO, fontStyle: 'bold', lineColor: PRETO },
-    columnStyles: {
-      0: { cellWidth: 9, halign: 'center' },
-      2: { cellWidth: 16, halign: 'right' },
-      3: { cellWidth: 12, halign: 'center' },
-      4: { cellWidth: 30, halign: 'right' },
-      5: { cellWidth: 32, halign: 'right' },
-    },
+    styles: { font: 'helvetica', fontSize: 10.5, cellPadding: 3.2, lineColor: [225, 229, 235], lineWidth: 0.2, textColor: [20, 24, 32] },
+    headStyles: { fillColor: [244, 246, 250], textColor: CINZA, fontStyle: 'bold', fontSize: 9 },
+    footStyles: { fillColor: PRETO, textColor: OURO, fontStyle: 'bold', fontSize: 11.5, lineColor: PRETO },
+    columnStyles: { 1: { cellWidth: 55, halign: 'right' } },
     didParseCell: (d) => {
-      if (d.section === 'head') d.cell.styles.halign = d.column.index === 1 ? 'left' : [0, 3].includes(d.column.index) ? 'center' : 'right'
+      if (d.column.index === 1) d.cell.styles.halign = 'right'
     },
-    alternateRowStyles: { fillColor: [248, 249, 251] },
   })
-
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  y = (doc as any).lastAutoTable.finalY + 6
-
-  // Totais
-  if (y > 250) {
-    doc.addPage()
-    y = 20
-  }
-  const xr = W - M
-  doc.setFontSize(10)
-  doc.setTextColor(...CINZA)
-  doc.setFont('helvetica', 'normal')
-  doc.text('Subtotal', xr - 60, y)
-  doc.setTextColor(20, 24, 32)
-  doc.text(brl(subtotal), xr, y, { align: 'right' })
-  if (o.desconto > 0) {
-    y += 6
-    doc.setTextColor(...CINZA)
-    doc.text('Desconto', xr - 60, y)
-    doc.setTextColor(20, 24, 32)
-    doc.text(`- ${brl(o.desconto)}`, xr, y, { align: 'right' })
-  }
-  y += 4
-  doc.setFillColor(...PRETO)
-  doc.rect(xr - 80, y, 80, 11, 'F')
-  doc.setTextColor(...OURO)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
-  doc.text('TOTAL', xr - 76, y + 7.2)
-  doc.text(brl(total), xr - 4, y + 7.2, { align: 'right' })
-  y += 21
+  y = (doc as any).lastAutoTable.finalY + 10
 
   // Condições
   const condicoes: [string, string][] = [
     ['Prazo de execução', o.prazo],
     ['Condições de pagamento', o.pagamento],
     ['Validade da proposta', `${o.validadeDias} dias, a partir de ${dataBR(o.data)}`],
-    ['Observações', o.observacoes],
+    ['Observação', o.observacoes],
   ]
   for (const [titulo, texto] of condicoes) {
     if (!texto.trim()) continue
     const linhas = doc.splitTextToSize(texto, W - 2 * M) as string[]
     const altura = 5.5 + linhas.length * 5 + 4
-    if (y + altura > 275) {
-      doc.addPage()
-      y = 20
-    }
+    garantir(altura)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
     doc.setTextColor(...CINZA)
