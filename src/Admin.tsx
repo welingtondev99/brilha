@@ -296,7 +296,7 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
                 <input
                   className={campo}
                   maxLength={150}
-                  placeholder="Ex.: Substituição de luminárias"
+                  lang="pt-BR" spellCheck placeholder="Ex.: Substituição de luminárias"
                   value={o.titulo}
                   onChange={(e) => set('titulo', e.target.value)}
                 />
@@ -344,13 +344,13 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
                 <input type="number" inputMode="decimal" min={0} step="0.01" className={campo} value={o.desconto || ''} onChange={(e) => set('desconto', Number(e.target.value) || 0)} />
               </Campo>
               <Campo label="Prazo de execução">
-                <input className={campo} placeholder="Ex.: 5 dias úteis" value={o.prazo} onChange={(e) => set('prazo', e.target.value)} />
+                <input className={campo} lang="pt-BR" spellCheck placeholder="Ex.: 5 dias úteis" value={o.prazo} onChange={(e) => set('prazo', e.target.value)} />
               </Campo>
               <Campo label="Condições de pagamento" className="sm:col-span-2">
-                <textarea rows={2} className={campo} placeholder="Ex.: 50% na aprovação e 50% na entrega" value={o.pagamento} onChange={(e) => set('pagamento', e.target.value)} />
+                <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={2} className={campo} placeholder="Ex.: 50% na aprovação e 50% na entrega" value={o.pagamento} onChange={(e) => set('pagamento', e.target.value)} />
               </Campo>
               <Campo label="Observações" className="sm:col-span-2">
-                <textarea rows={3} className={campo} placeholder="Ex.: Os valores contemplam a mão de obra e o fornecimento dos materiais…" value={o.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
+                <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={3} className={campo} placeholder="Ex.: Os valores contemplam a mão de obra e o fornecimento dos materiais…" value={o.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
               </Campo>
             </div>
           </section>

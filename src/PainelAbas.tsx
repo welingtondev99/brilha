@@ -235,7 +235,7 @@ export function Clientes(p: {
               <input className={campo} placeholder="Rua, número, bairro, cidade" value={editando.form.endereco} onChange={(e) => set('endereco', e.target.value)} />
             </Rotulo>
             <Rotulo label="Observações" className="sm:col-span-2">
-              <textarea rows={2} className={campo} value={editando.form.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
+              <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={2} className={campo} value={editando.form.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
             </Rotulo>
           </div>
           <div className="mt-4 flex gap-3">
