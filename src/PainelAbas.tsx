@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { propsCorretor } from './corretor.ts'
 import {
   STATUS_NOME,
   excluirCliente,
@@ -235,7 +236,7 @@ export function Clientes(p: {
               <input className={campo} placeholder="Rua, número, bairro, cidade" value={editando.form.endereco} onChange={(e) => set('endereco', e.target.value)} />
             </Rotulo>
             <Rotulo label="Observações" className="sm:col-span-2">
-              <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={2} className={campo} value={editando.form.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
+              <textarea rows={2} className={campo} {...propsCorretor(editando.form.observacoes, (v) => set('observacoes', v))} />
             </Rotulo>
           </div>
           <div className="mt-4 flex gap-3">

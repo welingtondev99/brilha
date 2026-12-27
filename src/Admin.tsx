@@ -13,6 +13,7 @@ import {
   type Status,
 } from './orcamentos.ts'
 import { baixarPdf, prepararEnvioWhats } from './pdf.ts'
+import { propsCorretor } from './corretor.ts'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 
 // Editor de orçamento + geração do PDF.
@@ -296,9 +297,8 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
                 <input
                   className={campo}
                   maxLength={150}
-                  lang="pt-BR" spellCheck placeholder="Ex.: Substituição de luminárias"
-                  value={o.titulo}
-                  onChange={(e) => set('titulo', e.target.value)}
+                  placeholder="Ex.: Substituição de luminárias"
+                  {...propsCorretor(o.titulo, (v) => set('titulo', v))}
                 />
                 <span className="mt-1 block text-xs text-text-secondary">No PDF sai como “ORÇAMENTO – {(o.titulo.trim() || 'Substituição de luminárias').toUpperCase()}”.</span>
               </Campo>
@@ -308,8 +308,7 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
                   maxLength={10000}
                   className={`${campo} min-h-64 resize-y leading-relaxed`}
                   placeholder={'Escreva do jeito que quiser. Exemplo:\n\n1. Área interna da residência\n- Substituição das luminárias da sala\n- Instalação de spots na cozinha\n\n2. Área externa – Jardim\n- Instalação de espetos de jardim'}
-                  value={o.escopo}
-                  onChange={(e) => set('escopo', e.target.value)}
+                  {...propsCorretor(o.escopo, (v) => set('escopo', v))}
                 />
                 <span className="mt-1 block text-xs text-text-secondary">Dica: linhas começando com “1.”, “2.”… saem como títulos no PDF, e com “-” saem como tópicos.</span>
               </Campo>
@@ -344,13 +343,13 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
                 <input type="number" inputMode="decimal" min={0} step="0.01" className={campo} value={o.desconto || ''} onChange={(e) => set('desconto', Number(e.target.value) || 0)} />
               </Campo>
               <Campo label="Prazo de execução">
-                <input className={campo} lang="pt-BR" spellCheck placeholder="Ex.: 5 dias úteis" value={o.prazo} onChange={(e) => set('prazo', e.target.value)} />
+                <input className={campo} placeholder="Ex.: 5 dias úteis" {...propsCorretor(o.prazo, (v) => set('prazo', v))} />
               </Campo>
               <Campo label="Condições de pagamento" className="sm:col-span-2">
-                <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={2} className={campo} placeholder="Ex.: 50% na aprovação e 50% na entrega" value={o.pagamento} onChange={(e) => set('pagamento', e.target.value)} />
+                <textarea rows={2} className={campo} placeholder="Ex.: 50% na aprovação e 50% na entrega" {...propsCorretor(o.pagamento, (v) => set('pagamento', v))} />
               </Campo>
               <Campo label="Observações" className="sm:col-span-2">
-                <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={3} className={campo} placeholder="Ex.: Os valores contemplam a mão de obra e o fornecimento dos materiais…" value={o.observacoes} onChange={(e) => set('observacoes', e.target.value)} />
+                <textarea rows={3} className={campo} placeholder="Ex.: Os valores contemplam a mão de obra e o fornecimento dos materiais…" {...propsCorretor(o.observacoes, (v) => set('observacoes', v))} />
               </Campo>
             </div>
           </section>

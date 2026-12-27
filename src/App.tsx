@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { propsCorretor } from './corretor.ts'
 import type { ReactNode } from 'react'
 import { KELVIN_PRESETS } from './lighting'
 import LabScene from './LabScene'
@@ -407,7 +408,7 @@ function BudgetForm() {
           </label>
           <label className="block text-sm md:col-span-2">
             Descreva o serviço
-            <textarea lang="pt-BR" spellCheck autoCorrect="on" rows={4} maxLength={2000} className={inputCls} value={descricao} onChange={(e) => { setDescricao(e.target.value); setRevisao(false) }} />
+            <textarea rows={4} maxLength={2000} className={inputCls} {...propsCorretor(descricao, (v) => { setDescricao(v); setRevisao(false) })} />
           </label>
 
           {/* campo-isca: escondido de pessoas e leitores de tela; robôs costumam preencher */}
