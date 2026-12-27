@@ -7,8 +7,8 @@ export type Dicionario = {
   existe: (palavra: string) => boolean
   // "instalacao" -> "instalação"; null se não houver ou se houver dúvida
   comAcento: (palavra: string) => string | null
-  // "intalação" -> ["instalação"]: palavras a uma letra de distância (sem contar acentos)
-  parecidas: (palavra: string) => string[]
+  // "intalação" -> ["instalação"]: palavras a uma letra de distância, ou mais (sem contar acentos)
+  parecidas: (palavra: string, erros?: number) => string[]
   // todas as formas que só diferem no acento: "historia" -> ["história"]
   variantes: (palavra: string) => string[]
   // quanto a palavra é usada no dia a dia: 0 (nunca vista) a ~7 ("de", "que")
@@ -96,7 +96,7 @@ export async function carregarDicionario(): Promise<Dicionario> {
   return {
     existe,
     comAcento,
-    parecidas: (w) => buscar(semAcento(w), 1),
+    parecidas: (w, erros = 1) => buscar(semAcento(w), erros),
     variantes: (w) => buscar(semAcento(w), 0),
     uso: (w) => usos.get(w) ?? 0,
   }

@@ -1,5 +1,6 @@
 import type { Dicionario } from './dicionario.ts'
 import { pontuar } from './pontuacao.ts'
+import { concordar } from './concordancia.ts'
 
 // Corretor automático (português do Brasil), feito no próprio aparelho:
 // nenhum texto é enviado para fora.
@@ -39,7 +40,7 @@ el=ele els=eles vc=você vcs=vocês vç=você tb=também tbm=também mto=muito m
 concerto=conserto concertos=consertos concertar=consertar menas=menos seje=seja esteje=esteja
 video=vídeo videos=vídeos ta=tá duvida=dúvida
 tenção=tensão tencao=tensão tençao=tensão conecção=conexão coneccao=conexão conecao=conexão tomda=tomada
-concerteza=com_certeza derrepente=de_repente apartir=a_partir encima=em_cima porisso=por_isso
+concerteza=com_certeza exessao=exceção exessão=exceção escessão=exceção derrepente=de_repente apartir=a_partir encima=em_cima porisso=por_isso
 conduites=conduítes dimerizavel=dimerizável paineis=painéis brasilia=Brasília goias=Goiás ceilandia=Ceilândia
 `
 
@@ -109,7 +110,7 @@ const mudarVocab = (muda: (s: Set<string>) => void) => {
 }
 export const adicionarPalavra = (p: string) => {
   const k = p.trim().toLowerCase()
-  if (/^[\p{L}\p{N}-]{1,40}$/u.test(k) && !vocabulario.has(k)) mudarVocab((s) => s.add(k))
+  if (/^[\p{L}\p{N}-]+( [\p{L}\p{N}-]+)*$/u.test(k) && k.length <= 80 && !vocabulario.has(k)) mudarVocab((s) => s.add(k))
 }
 export const removerPalavra = (p: string) => mudarVocab((s) => s.delete(p.toLowerCase()))
 
@@ -131,13 +132,26 @@ const simples = (w: string) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, ''
 const semS = (w: string) => simples(w).replace(/s$/, '')
 
 // Letras com o mesmo som, o erro mais comum: "cosinha", "asertando", "fiassao"
-const SONS = 'ss>c c>ss s>z z>s x>ch ch>x sc>c g>j j>g s>c c>s s>ss ss>s u>l l>u'.split(' ').map((x) => x.split('>'))
+const SONS = 'ss>c c>ss s>z z>s x>ch ch>x sc>c g>j j>g s>c c>s s>ss ss>s u>l l>u mt>nt mc>nc md>nd ms>ns nb>mb np>mp'.split(' ').map((x) => x.split('>'))
 function porSom(base: string, d: Dicionario) {
   const achadas = new Set<string>()
   for (const [de, para] of SONS)
     for (let i = base.indexOf(de, 1); i > 0; i = base.indexOf(de, i + 1))
       for (const w of d.variantes(base.slice(0, i) + para + base.slice(i + de.length))) achadas.add(w)
   return achadas
+}
+// Dois desses erros na mesma palavra: "nessecidade" -> necessidade
+const SONS2 = [...SONS, ...'e>i i>e o>u u>o m>n n>m'.split(' ').map((x) => x.split('>'))]
+function porDoisSons(base: string, d: Dicionario) {
+  const trocar = (p: string) =>
+    SONS2.flatMap(([de, para]) => {
+      const r: string[] = []
+      for (let i = p.indexOf(de, 1); i > 0; i = p.indexOf(de, i + 1)) r.push(p.slice(0, i) + para + p.slice(i + de.length))
+      return r
+    })
+  const formas = new Set(trocar(base).flatMap(trocar))
+  formas.delete(base)
+  return new Set([...formas].flatMap((f) => d.variantes(f)))
 }
 
 // Palavras que também são comuns sem acento na área: "chave faca", "baia", "maca"...
@@ -155,6 +169,11 @@ const usoDe = (w: string, d: Dicionario) => (AREA.has(w) ? d.uso(w) + 2.2 : Math
 // A palavra mais provável para algo que não está no dicionário, ou null se houver dúvida
 function maisProvavel(k: string, d: Dicionario): string | null {
   const base = simples(k)
+  // "algums", "imagems"
+  if (/.{3}ms$/.test(k)) {
+    const [ns] = d.variantes(k.slice(0, -2) + 'ns')
+    if (ns) return ns
+  }
   const notas = new Map<string, number>()
   const por = (w: string, custo: number) => {
     const n = usoDe(w, d) - custo
@@ -174,6 +193,9 @@ function maisProvavel(k: string, d: Dicionario): string | null {
       const leve = b.replace(/i/g, 'e').replace(/u/g, 'o').replace(/(.)\1/g, '$1') === base.replace(/i/g, 'e').replace(/u/g, 'o').replace(/(.)\1/g, '$1')
       por(w, leve ? 0.7 : 1.4)
     }
+  // Dois erros na mesma palavra: só nas mais compridas, que não se confundem com outras
+  if (base.length >= 6) for (const w of porDoisSons(base, d)) por(w, 1)
+  if (base.length >= 8 && !notas.size) for (const w of d.parecidas(k, 2)) if (semS(w) !== semS(k)) por(w, 2)
   const [melhor, segunda] = [...notas].sort((a, b) => b[1] - a[1])
   if (!melhor) return null
   const [w, nota] = melhor
@@ -254,6 +276,26 @@ function corrigirTrecho(texto: string, de: number, ate: number) {
   return { texto: novo + texto.slice(i), trocas }
 }
 
+// Concordância entre palavras vizinhas ("algumas palavra"). Quem insiste guarda a expressão
+// inteira no vocabulário ("algumas palavra"), e não a palavra, que continua valendo sozinha.
+function concordarTrecho(texto: string, de: number, ate: number) {
+  const trocas: Troca[] = []
+  if (!dic) return { texto, trocas }
+  let novo = ''
+  let i = 0
+  for (const c of concordar(texto, de, ate, dic)) {
+    const antes = texto.slice(c.ini, c.fim)
+    if (c.ini < i || vocabulario.has(antes.toLowerCase()) || c.ajustes.some((a) => vocabulario.has(texto.slice(a.ini, a.fim).toLowerCase()))) continue
+    novo += texto.slice(i, c.ini) + c.por
+    i = c.fim
+    for (const a of c.ajustes) feitas.set(a.por.toLowerCase(), texto.slice(a.ini, a.fim).toLowerCase())
+    const igual = trocas.find((t) => t.de === antes)
+    if (igual) igual.vezes++
+    else trocas.push({ de: antes, para: c.por, vezes: 1 })
+  }
+  return { texto: novo + texto.slice(i), trocas }
+}
+
 // ---------------------------------------------------------------
 // Digitação
 // ---------------------------------------------------------------
@@ -289,12 +331,14 @@ function notarRevisao(antes: string, depois: string) {
 }
 
 function corrigir(el: Campo, texto: string, de: number, ate: number, cursor: number, aplicar: Aplicar) {
-  const r = corrigirTrecho(texto, de, ate)
+  const o = corrigirTrecho(texto, de, ate)
+  const c = concordarTrecho(o.texto, de, ate + o.texto.length - texto.length)
+  const r = { texto: c.texto, trocas: [...o.trocas, ...c.trocas] }
   const depois = cursor + r.texto.length - texto.length
   // pontuação: do fim da palavra anterior até o cursor
   const p = pontuar(r.texto, Math.max(0, texto.slice(0, de).search(/[^\p{L}\n]*$/u)), depois, depois, (w) => vocabulario.has(w))
   if (p.texto === texto || (el.maxLength > 0 && p.texto.length > el.maxLength)) return aplicar(texto)
-  for (const t of r.trocas) feitas.set(t.para.toLowerCase(), t.de.toLowerCase())
+  for (const t of o.trocas) feitas.set(t.para.toLowerCase(), t.de.toLowerCase())
   // maiúscula posta pelo corretor: se a pessoa reescrever em minúscula, fica
   for (const m of p.texto.slice(0, p.cursor).slice(-60).matchAll(/\p{Lu}\p{Ll}*/gu)) {
     const k = m[0].toLowerCase()
@@ -334,7 +378,17 @@ function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar
     avisar()
     return
   }
-  if (insistiu) return aplicar(texto) // reescreveu assim de propósito
+  if (insistiu) {
+    // "algumas palavra" escrito de novo: guarda a expressão
+    const c = concordarTrecho(texto, alvo[0], alvo[1])
+    c.trocas.forEach((t) => adicionarPalavra(t.de))
+    aplicar(texto) // reescreveu assim de propósito
+    if (c.trocas.length) {
+      aviso = { tipo: 'manteve', trocas: c.trocas, el, aplicar, pos }
+      avisar()
+    }
+    return
+  }
   corrigir(el, texto, desde, alvo[1], pos, aplicar)
 }
 
@@ -368,7 +422,9 @@ function aoSair(el: Campo, aplicar: Aplicar) {
   }
   const avisoAntes = aviso
   terminouPalavra(el, atual, el.selectionStart ?? atual.length, guardar)
-  const r = revisarTexto(atual)
+  const o = revisarTexto(atual)
+  const c = concordarTrecho(o.texto, 0, o.texto.length)
+  const r = { texto: c.texto, trocas: [...o.trocas, ...c.trocas] }
   if (!r.trocas.length || (el.maxLength > 0 && r.texto.length > el.maxLength)) return
   const novas = aviso !== avisoAntes && aviso?.tipo === 'corrigiu' ? aviso.trocas : []
   aplicar(r.texto)
