@@ -55,6 +55,8 @@ export type Orcamento = {
   // itens com valor (formato antigo; os orçamentos novos usam descrição + mão de obra/materiais)
   itens: Item[]
   desconto: number
+  // imposto em % sobre o valor total: só aparece no painel e no PDF da contabilidade, nunca no do cliente
+  imposto: number
   prazo: string
   pagamento: string
   observacoes: string
@@ -93,6 +95,8 @@ export const OBSERVACAO_PADRAO =
   'Os valores contemplam a mão de obra e o fornecimento dos materiais descritos neste orçamento.'
 
 
+export const IMPOSTO_PADRAO = 10
+
 export const orcamentoVazio = (numero: number): Orcamento => ({
   clienteId: null,
   status: 'analise',
@@ -108,6 +112,7 @@ export const orcamentoVazio = (numero: number): Orcamento => ({
   materiais: 0,
   itens: [],
   desconto: 0,
+  imposto: IMPOSTO_PADRAO,
   prazo: '',
   pagamento: '',
   observacoes: OBSERVACAO_PADRAO,
@@ -121,6 +126,9 @@ export const subtotalItens = (itens: Item[]) => centavos(itens.reduce((s, i) => 
 
 export const calcularTotal = (o: Pick<Orcamento, 'itens' | 'desconto' | 'maoDeObra' | 'materiais'>) =>
   Math.max(0, centavos(o.maoDeObra + o.materiais + subtotalItens(o.itens) - o.desconto))
+
+export const valorImposto = (o: Parameters<typeof calcularTotal>[0] & Pick<Orcamento, 'imposto'>) =>
+  centavos((calcularTotal(o) * o.imposto) / 100)
 
 // ---------------------------------------------------------------
 // Solicitações de orçamento (pedidos que chegam pelo formulário do site)
@@ -173,6 +181,7 @@ type Linha = {
   materiais: number | string | null
   itens: Omit<Item, 'id'>[]
   desconto: number
+  imposto?: number | string | null
   prazo: string
   pagamento: string
   observacoes: string
@@ -226,6 +235,7 @@ function doBanco(l: Linha): Orcamento {
       valor: Number(i.valor) || 0,
     })),
     desconto: Number(l.desconto) || 0,
+    imposto: l.imposto == null ? IMPOSTO_PADRAO : Number(l.imposto),
     prazo: l.prazo,
     pagamento: l.pagamento,
     observacoes: l.observacoes,
@@ -250,6 +260,7 @@ function paraBanco(o: Orcamento) {
       .filter((i) => i.descricao.trim() || i.valor > 0)
       .map(({ descricao, qtd, un, valor }) => ({ descricao, qtd, un, valor })),
     desconto: o.desconto,
+    imposto: o.imposto,
     total: calcularTotal(o),
     prazo: o.prazo,
     pagamento: o.pagamento,
@@ -531,21 +542,44 @@ const atualizarAntigos = (salvo: Partial<Empresa>): Empresa => {
   return e
 }
 
-export async function lerEmpresa(): Promise<Empresa> {
-  if (!supabase) return atualizarAntigos(lerLocal().empresa ?? {})
-  const { data } = await supabase.from('empresa').select('dados').maybeSingle()
-  return atualizarAntigos((data?.dados as Partial<Empresa> | undefined) ?? {})
+// Tudo o que fica em "dados": empresa + vocabulário do corretor.
+type DadosSalvos = Partial<Empresa> & { vocabulario?: string[] }
+
+async function lerDados(): Promise<DadosSalvos> {
+  if (!supabase) return { ...lerLocal().empresa }
+  const { data, error } = await supabase.from('empresa').select('dados').maybeSingle()
+  if (error) throw new Error('Não foi possível ler os dados da empresa.')
+  return (data?.dados as DadosSalvos | undefined) ?? {}
 }
 
-export async function salvarEmpresa(e: Empresa): Promise<void> {
-  if (!supabase) {
-    const d = lerLocal()
-    d.empresa = e
-    gravarLocal(d)
-    return
-  }
-  const { data: u } = await supabase.auth.getUser()
-  if (!u.user) throw new Error('Sessão expirada.')
-  const { error } = await supabase.from('empresa').upsert({ user_id: u.user.id, dados: e }, { onConflict: 'user_id' })
-  if (error) throw new Error('Não foi possível salvar os dados da empresa.')
+// Muda só a parte informada e mantém o resto. Uma gravação por vez, para a empresa
+// e o vocabulário não apagarem um ao outro.
+let fila: Promise<unknown> = Promise.resolve()
+function mudarDados(parte: DadosSalvos): Promise<void> {
+  const tarefa = fila.then(async () => {
+    const dados = { ...(await lerDados()), ...parte }
+    if (!supabase) {
+      gravarLocal({ ...lerLocal(), empresa: dados as Empresa })
+      return
+    }
+    const { data: u } = await supabase.auth.getUser()
+    if (!u.user) throw new Error('Sessão expirada.')
+    const { error } = await supabase.from('empresa').upsert({ user_id: u.user.id, dados }, { onConflict: 'user_id' })
+    if (error) throw new Error('Não foi possível salvar os dados.')
+  })
+  fila = tarefa.catch(() => {})
+  return tarefa
 }
+
+export async function lerEmpresa(): Promise<Empresa> {
+  const { vocabulario: _, ...e } = await lerDados()
+  return atualizarAntigos(e)
+}
+export const salvarEmpresa = (e: Empresa) => mudarDados(e)
+
+// Palavras que o corretor não deve trocar
+export async function lerVocabulario(): Promise<string[]> {
+  const { vocabulario } = await lerDados()
+  return Array.isArray(vocabulario) ? vocabulario.map(String) : []
+}
+export const salvarVocabulario = (vocabulario: string[]) => mudarDados({ vocabulario })

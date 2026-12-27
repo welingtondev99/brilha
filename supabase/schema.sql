@@ -68,6 +68,9 @@ alter table public.orcamentos
   add column if not exists escopo text not null default '' check (length(escopo) <= 10000),
   add column if not exists mao_de_obra numeric(12, 2) not null default 0 check (mao_de_obra >= 0),
   add column if not exists materiais numeric(12, 2) not null default 0 check (materiais >= 0);
+-- Imposto em % sobre o total: uso interno (painel e PDF da contabilidade)
+alter table public.orcamentos
+  add column if not exists imposto numeric(5, 2) not null default 10 check (imposto between 0 and 100);
 
 -- ---------- Histórico de situação dos orçamentos ----------
 -- Cada vez que um orçamento é criado ou muda de situação, entra uma linha aqui

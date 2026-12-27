@@ -1,8 +1,14 @@
-// Corretor automático (português do Brasil), feito no próprio aparelho:
-// nenhum texto é enviado para fora. Troca palavras escritas sem acento ou cedilha
-// pela forma correta, assim que a palavra é terminada (espaço, vírgula, ponto, Enter...).
-// Só entram palavras que não têm outro sentido sem acento (por isso "esta", "e", "ha" ficam de fora).
+import type { Dicionario } from './dicionario.ts'
 
+// Corretor automático (português do Brasil), feito no próprio aparelho:
+// nenhum texto é enviado para fora.
+//  - No site público: só a lista curta abaixo.
+//  - No painel: a lista + o dicionário completo (ligarDicionario), que também conserta
+//    erros de digitação quando existe uma única opção clara.
+// Quem manda é a pessoa: se ela desfaz a correção, a palavra entra no vocabulário
+// e nunca mais é trocada.
+
+// Palavras comuns. Valem mais que o dicionário quando há dúvida.
 const PARES = `
 nao=não voce=você voces=vocês tambem=também ja=já la=lá ate=até alem=além entao=então apos=após
 porem=porém atraves=através ninguem=ninguém ola=olá otimo=ótimo
@@ -27,58 +33,298 @@ versao=versão regiao=região regioes=regiões decoracao=decoração acao=ação
 solucao=solução solucoes=soluções opcao=opção opcoes=opções informacao=informação
 informacoes=informações construcao=construção ampliacao=ampliação fixacao=fixação mao=mão
 reposicao=reposição inspecao=inspeção avaliacao=avaliação orcar=orçar cobranca=cobrança
-garantia=garantia pagamento=pagamento
+trifasico=trifásico monofasico=monofásico bifasico=bifásico fotocelula=fotocélula conduite=conduíte
+conduites=conduítes dimerizavel=dimerizável paineis=painéis brasilia=Brasília goias=Goiás ceilandia=Ceilândia
 `
 
-const MAPA = new Map<string, string>()
-for (const par of PARES.trim().split(/\s+/)) {
-  const [de, para] = par.split('=')
-  if (de && para && de !== para) MAPA.set(de, para)
+const MAPA = new Map(PARES.trim().split(/\s+/).map((par) => par.split('=') as [string, string]))
+const COMUNS = new Set(MAPA.values())
+
+// Termos da área que não estão no dicionário e não podem ser "consertados"
+const JARGAO = new Set(
+  `led leds spot spots dimmer dimmers dimerizável dimerizada dimerizado driver drivers wifi bluetooth
+  smart alexa google volts watts ampere amperes kva kwh lumens lux bivolt trifásico monofásico
+  bifásico eletrocalha eletrocalhas perfilado perfilados conduíte conduítes eletroduto
+  eletrodutos fotocélula fotovoltaico fotovoltaica nobreak nobreaks drywall balizador balizadores
+  arandela arandelas plafon plafons painel painéis inversor inversores datacenter rack racks patch switch
+  whatsapp instagram email online ok pix home office gourmet deck closet hall lavabo intelbras
+  schneider siemens tramontina philips osram stella avant ourolux taschibra`.split(/\s+/),
+)
+
+// ---------------------------------------------------------------
+// Estado: dicionário, vocabulário da pessoa e o aviso da última correção
+// ---------------------------------------------------------------
+type Campo = HTMLInputElement | HTMLTextAreaElement
+type Aplicar = (v: string) => void
+export type Troca = { de: string; para: string; vezes: number }
+export type AvisoCorrecao = { tipo: 'corrigiu' | 'manteve'; trocas: Troca[]; el: Campo; aplicar: Aplicar; pos: number }
+
+let dic: Dicionario | null = null
+let vocabulario: ReadonlySet<string> = new Set()
+let aviso: AvisoCorrecao | null = null
+let versao = 0
+let salvarFora: ((palavras: string[]) => void) | null = null
+const ouvintes = new Set<() => void>()
+const avisar = () => {
+  versao++
+  ouvintes.forEach((f) => f())
 }
 
-// Mantém o formato: "Nao" -> "Não", "NAO" -> "NÃO"
-function corrigirPalavra(p: string): string {
-  const certa = MAPA.get(p.toLowerCase())
-  if (!certa) return p
-  if (p.length > 1 && p === p.toUpperCase()) return certa.toUpperCase()
-  if (p[0] !== p[0].toLowerCase()) return certa[0].toUpperCase() + certa.slice(1)
-  return certa
+export const assinar = (f: () => void) => {
+  ouvintes.add(f)
+  return () => void ouvintes.delete(f)
+}
+export const lerVersao = () => versao
+export const lerAviso = () => aviso
+export const lerVocab = () => vocabulario
+export const fecharAviso = () => {
+  if (aviso) {
+    aviso = null
+    avisar()
+  }
 }
 
-// Texto inteiro (usado ao sair do campo e ao colar)
-export const corrigirTexto = (texto: string) => texto.replace(/\p{L}+/gu, corrigirPalavra)
+export function ligarDicionario(d: Dicionario) {
+  dic = d
+  avisar()
+}
+// Vocabulário guardado + quem salva as mudanças
+export function ligarVocabulario(palavras: string[], salvar: (p: string[]) => void) {
+  vocabulario = new Set([...palavras, ...vocabulario])
+  salvarFora = salvar
+  avisar()
+}
+const mudarVocab = (muda: (s: Set<string>) => void) => {
+  const s = new Set(vocabulario)
+  muda(s)
+  vocabulario = s
+  salvarFora?.([...s].sort())
+  avisar()
+}
+export const adicionarPalavra = (p: string) => {
+  const k = p.trim().toLowerCase()
+  if (/^[\p{L}\p{N}-]{1,40}$/u.test(k) && !vocabulario.has(k)) mudarVocab((s) => s.add(k))
+}
+export const removerPalavra = (p: string) => mudarVocab((s) => s.delete(p.toLowerCase()))
 
-// Chamado a cada tecla: se acabou de terminar uma palavra, corrige só ela
-// e devolve o cursor onde estava.
-export function corrigirAoDigitar(
-  el: HTMLInputElement | HTMLTextAreaElement,
-  valor: string,
-  aplicar: (v: string) => void,
-) {
-  const pos = el.selectionStart ?? valor.length
-  const ultimo = valor[pos - 1]
-  if (!ultimo || /[\p{L}\p{N}]/u.test(ultimo)) return aplicar(valor)
-  const antes = valor.slice(0, pos - 1)
-  const m = antes.match(/\p{L}+$/u)
-  if (!m) return aplicar(valor)
-  const certa = corrigirPalavra(m[0])
-  if (certa === m[0]) return aplicar(valor)
-  aplicar(antes.slice(0, antes.length - m[0].length) + certa + valor.slice(pos - 1))
-  const nova = pos + (certa.length - m[0].length)
-  requestAnimationFrame(() => el.setSelectionRange(nova, nova))
+// ---------------------------------------------------------------
+// Decisão palavra por palavra
+// ---------------------------------------------------------------
+const maiuscula = (p: string) => p[0].toUpperCase() + p.slice(1)
+
+// Pedaços que não são texto comum: e-mail, site, código, medida (220v)
+const especial = (texto: string, ini: number, fim: number) => {
+  let a = ini
+  let b = fim
+  while (a > 0 && !/\s/.test(texto[a - 1])) a--
+  while (b < texto.length && !/\s/.test(texto[b])) b++
+  return /[@_\d]|www\.|:\/\/|\p{L}\.\p{L}/u.test(texto.slice(a, b))
 }
 
-// Props prontas para um campo de texto livre: idioma, sublinhado e correção automática
-export function propsCorretor(valor: string, aplicar: (v: string) => void) {
+const semS = (w: string) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/s$/, '')
+
+const SONS: [string, string][] = [['ss', 'c'], ['c', 'ss'], ['s', 'z'], ['z', 's'], ['x', 'ch'], ['ch', 'x'], ['sc', 'c'], ['g', 'j'], ['j', 'g'], ['s', 'c'], ['c', 's'], ['s', 'ss'], ['ss', 's']]
+function porSom(k: string, d: Dicionario) {
+  const base = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const achadas = new Set<string>()
+  for (const [de, para] of SONS)
+    for (let i = base.indexOf(de, 1); i > 0; i = base.indexOf(de, i + 1)) {
+      const tentativa = base.slice(0, i) + para + base.slice(i + de.length)
+      const w = MAPA.get(tentativa) ?? (d.existe(tentativa) ? tentativa : d.comAcento(tentativa))
+      if (w) achadas.add(w)
+    }
+  return [...achadas]
+}
+
+function decidir(texto: string, ini: number, fim: number): string | null {
+  const p = texto.slice(ini, fim)
+  const k = p.toLowerCase()
+  if (vocabulario.has(k) || especial(texto, ini, fim)) return null
+  const tudoMaiusculo = p.length > 1 && p === p.toUpperCase()
+  const inicial = p[0] !== k[0]
+  const formato = (certa: string) => (tudoMaiusculo ? certa.toUpperCase() : inicial ? maiuscula(certa) : certa)
+
+  const comum = MAPA.get(k)
+  if (comum) return formato(comum)
+  if (!dic || p.length < 3 || JARGAO.has(k) || dic.existe(k)) return null
+  if (!tudoMaiusculo && p.slice(1) !== k.slice(1)) return null // iPhone, WiFi
+  if (texto[ini - 1] === '-' || texto[fim] === '-') return null
+  // Maiúscula no meio da frase costuma ser nome próprio: não mexe
+  if (inicial && !tudoMaiusculo && !/(^|[\n.!?:])[\s\d.)("“•*–-]*$/.test(texto.slice(Math.max(0, ini - 20), ini))) return null
+  if (tudoMaiusculo && p.length < 5) return null // siglas
+
+  const acentuada = dic.comAcento(k)
+  if (acentuada) return formato(acentuada)
+  if (tudoMaiusculo || p.length < 6) return null
+  // Troca comum de som: "cosinha" -> cozinha, "fiassao" -> fiação
+  const sons = porSom(k, dic)
+  if (sons.length === 1) return formato(sons[0])
+  // Só singular x plural não é erro de digitação
+  const perto = dic.parecidas(k)
+  if (perto.some((w) => semS(w) === semS(k))) return null
+  if (perto.length === 1) return formato(perto[0])
+  const comuns = perto.filter((w) => COMUNS.has(w))
+  return comuns.length === 1 ? formato(comuns[0]) : null
+}
+
+// Corrige as palavras inteiras entre `de` e `ate`
+function corrigirTrecho(texto: string, de: number, ate: number) {
+  const trocas: Troca[] = []
+  let novo = texto.slice(0, de)
+  let i = de
+  for (const m of texto.slice(de, ate).matchAll(/\p{L}+/gu)) {
+    const ini = de + m.index
+    const fim = ini + m[0].length
+    const certa = decidir(texto, ini, fim)
+    if (!certa || certa === m[0]) continue
+    novo += texto.slice(i, ini) + certa
+    i = fim
+    const igual = trocas.find((t) => t.de === m[0])
+    if (igual) igual.vezes++
+    else trocas.push({ de: m[0], para: certa, vezes: 1 })
+  }
+  return { texto: novo + texto.slice(i), trocas }
+}
+
+// ---------------------------------------------------------------
+// Digitação
+// ---------------------------------------------------------------
+// Correções já feitas nesta sessão (certa -> como a pessoa escreveu)
+const feitas = new Map<string, string>()
+// A pessoa está apagando/reescrevendo uma palavra que o corretor trocou
+let revendo: string | null = null
+
+function notarRevisao(antes: string, depois: string) {
+  let p = 0
+  while (p < antes.length && p < depois.length && antes[p] === depois[p]) p++
+  let f = 0
+  while (f < antes.length - p && f < depois.length - p && antes[antes.length - 1 - f] === depois[depois.length - 1 - f]) f++
+  const fim = antes.length - f
+  if (fim === p || fim - p > 32) return // só inseriu, ou apagou um trecho grande
+  let a = p
+  let b = fim
+  while (a > 0 && /\p{L}/u.test(antes[a - 1])) a--
+  while (b < antes.length && /\p{L}/u.test(antes[b])) b++
+  const mexida = antes.slice(a, b).trim().toLowerCase()
+  const original = feitas.get(mexida)
+  if (original) revendo = original
+}
+
+function corrigir(el: Campo, texto: string, de: number, ate: number, cursor: number, aplicar: Aplicar) {
+  const r = corrigirTrecho(texto, de, ate)
+  if (!r.trocas.length || (el.maxLength > 0 && r.texto.length > el.maxLength)) return aplicar(texto)
+  for (const t of r.trocas) feitas.set(t.para.toLowerCase(), t.de.toLowerCase())
+  const nova = cursor + r.texto.length - texto.length
+  aplicar(r.texto)
+  aviso = { tipo: 'corrigiu', trocas: r.trocas, el, aplicar, pos: nova }
+  avisar()
+  if (document.activeElement === el) requestAnimationFrame(() => el.setSelectionRange(nova, nova))
+}
+
+// Última palavra antes do cursor: [início, fim]
+const palavraAntes = (texto: string, pos: number): [number, number] | null => {
+  const m = texto.slice(0, pos).match(/(\p{L}+)[^\p{L}\n]*\n?$/u)
+  return m ? [m.index!, m.index! + m[1].length] : null
+}
+
+function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar) {
+  const alvo = palavraAntes(texto, pos)
+  if (!alvo) return aplicar(texto)
+  const escrita = texto.slice(...alvo)
+  const insistiu = revendo === escrita.toLowerCase()
+  revendo = null
+  if (insistiu && decidir(texto, ...alvo)) {
+    // Escreveu de novo do mesmo jeito depois da correção: fica como a pessoa quer
+    const certa = decidir(texto, ...alvo)!
+    adicionarPalavra(escrita)
+    aplicar(texto)
+    aviso = { tipo: 'manteve', trocas: [{ de: escrita, para: certa, vezes: 1 }], el, aplicar, pos }
+    avisar()
+    return
+  }
+  corrigir(el, texto, ...alvo, pos, aplicar)
+}
+
+function aoDigitar(el: Campo, antes: string, aplicar: Aplicar) {
+  const texto = el.value
+  const pos = el.selectionStart ?? texto.length
+  notarRevisao(antes, texto)
+  const entrou = texto.length - antes.length
+  // colou um trecho: corrige tudo o que entrou
+  if (entrou > 2 && /\p{L}\s+\p{L}/u.test(texto.slice(pos - entrou, pos))) return corrigir(el, texto, pos - entrou, pos, pos, aplicar)
+  // terminou uma palavra (o ponto espera o espaço, por causa de "site.com")
+  if (entrou > 0 && /[\s,;:!?)"”]/.test(texto[pos - 1] ?? '')) return terminouPalavra(el, texto, pos, aplicar)
+  aplicar(texto)
+}
+
+const naoRevisados = new WeakSet<Campo>()
+
+// Props prontas para um campo de texto livre
+export function propsCorretor(valor: string, aplicar: Aplicar) {
   return {
     lang: 'pt-BR',
     spellCheck: true,
     autoCorrect: 'on',
     value: valor,
-    onChange: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => corrigirAoDigitar(e.target, e.target.value, aplicar),
-    onBlur: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => {
-      const certo = corrigirTexto(e.target.value)
-      if (certo !== e.target.value) aplicar(certo)
+    onChange: (e: { target: Campo }) => {
+      naoRevisados.add(e.target)
+      aoDigitar(e.target, valor, aplicar)
+    },
+    // saiu do campo sem dar espaço: confere a última palavra digitada
+    onBlur: (e: { target: Campo }) => {
+      if (!naoRevisados.delete(e.target)) return
+      terminouPalavra(e.target, e.target.value, e.target.selectionStart ?? e.target.value.length, aplicar)
     },
   }
+}
+
+// ---------------------------------------------------------------
+// Botões do aviso
+// ---------------------------------------------------------------
+// Troca a ocorrência de `de` mais próxima de onde a pessoa estava
+function trocarPerto(a: AvisoCorrecao, de: string, para: string, vezes: number) {
+  if (!a.el.isConnected) return
+  let texto = a.el.value
+  for (let n = 0; n < vezes; n++) {
+    let melhor = -1
+    for (const m of texto.matchAll(/\p{L}+/gu))
+      if (m[0] === de && (melhor < 0 || Math.abs(m.index - a.pos) < Math.abs(melhor - a.pos))) melhor = m.index
+    if (melhor < 0) break
+    texto = texto.slice(0, melhor) + para + texto.slice(melhor + de.length)
+  }
+  a.aplicar(texto)
+}
+
+// "Manter como escrevi": volta a palavra e guarda no vocabulário
+export function manterOriginal(t: Troca) {
+  if (!aviso) return
+  const a = aviso
+  adicionarPalavra(t.de)
+  trocarPerto(a, t.para, t.de, t.vezes)
+  const restam = a.trocas.filter((x) => x !== t)
+  aviso = restam.length ? { ...a, trocas: restam } : null
+  avisar()
+}
+// "Corrigir mesmo assim" depois de ter mantido
+export function voltarACorrigir(t: Troca) {
+  if (!aviso) return
+  const a = aviso
+  removerPalavra(t.de)
+  trocarPerto(a, t.de, t.para, 1)
+  aviso = null
+  avisar()
+}
+
+// Palavras do texto que o dicionário não conhece (para oferecer "adicionar ao vocabulário")
+export function desconhecidas(texto: string): string[] {
+  if (!dic) return []
+  const achadas = new Set<string>()
+  for (const m of texto.matchAll(/\p{L}+/gu)) {
+    const k = m[0].toLowerCase()
+    const fim = m.index + m[0].length
+    if (fim === texto.length || k.length < 4 || m[0] !== k) continue // ainda digitando, curta ou nome próprio
+    if (vocabulario.has(k) || JARGAO.has(k) || MAPA.has(k) || dic.existe(k) || especial(texto, m.index, fim)) continue
+    achadas.add(k)
+  }
+  return [...achadas]
 }

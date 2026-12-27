@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { baseItens, calcularTotal, subtotalItens, valorItem, type Empresa, type Orcamento } from './orcamentos.ts'
+import { baseItens, calcularTotal, subtotalItens, valorImposto, valorItem, type Empresa, type Orcamento } from './orcamentos.ts'
 
 // Geração do PDF do orçamento e envio pelo WhatsApp.
 
@@ -24,7 +24,11 @@ async function carregarLogo(): Promise<{ dataUrl: string; w: number; h: number }
   }
 }
 
-export async function gerarPdf(o: Orcamento, e: Empresa): Promise<{ blob: Blob; nome: string }> {
+// 'cliente': o orçamento que a pessoa recebe, sem nenhuma informação de imposto.
+// 'contabilidade': uso interno, com o imposto e o valor líquido.
+export type TipoPdf = 'cliente' | 'contabilidade'
+
+export async function gerarPdf(o: Orcamento, e: Empresa, tipo: TipoPdf = 'cliente'): Promise<{ blob: Blob; nome: string }> {
   const antigos = subtotalItens(o.itens)
   const total = calcularTotal(o)
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })
@@ -61,8 +65,15 @@ export async function gerarPdf(o: Orcamento, e: Empresa): Promise<{ blob: Blob; 
   doc.text(`Nº ${pad(o.numero)}`, W - M, 25, { align: 'right' })
   doc.text(`Emitido em ${dataBR(o.data)}`, W - M, 31, { align: 'right' })
 
+  if (tipo === 'contabilidade') {
+    doc.setTextColor(176, 0, 32)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(9)
+    doc.text('VIA DA CONTABILIDADE · USO INTERNO', W / 2, 45, { align: 'center' })
+  }
+
   // Blocos: cliente e empresa
-  let y = 50
+  let y = tipo === 'contabilidade' ? 55 : 50
   const bloco = (titulo: string, linhas: string[], x: number, largura: number) => {
     doc.setTextColor(...CINZA)
     doc.setFont('helvetica', 'bold')
@@ -223,6 +234,31 @@ export async function gerarPdf(o: Orcamento, e: Empresa): Promise<{ blob: Blob; 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   y = (doc as any).lastAutoTable.finalY + 10
 
+  // Imposto: só na via da contabilidade
+  if (tipo === 'contabilidade') {
+    garantir(48)
+    tituloSecao('Imposto (uso interno)')
+    const imposto = valorImposto(o)
+    autoTable(doc, {
+      startY: y,
+      margin: { left: M, right: M },
+      body: [
+        ['Valor total do orçamento', brl(total)],
+        [`Imposto (${o.imposto.toLocaleString('pt-BR')}% do valor total)`, `- ${brl(imposto)}`],
+      ],
+      foot: [['Valor líquido (total menos imposto)', brl(total - imposto)]],
+      theme: 'grid',
+      styles: { font: 'helvetica', fontSize: 10.5, cellPadding: 3.2, lineColor: [225, 229, 235], lineWidth: 0.2, textColor: [20, 24, 32] },
+      footStyles: { fillColor: PRETO, textColor: OURO, fontStyle: 'bold', fontSize: 11.5, lineColor: PRETO },
+      columnStyles: { 1: { cellWidth: 55, halign: 'right' } },
+      didParseCell: (d) => {
+        if (d.column.index === 1) d.cell.styles.halign = 'right'
+      },
+    })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    y = (doc as any).lastAutoTable.finalY + 10
+  }
+
   // Condições
   const condicoes: [string, string][] = [
     ['Prazo de execução', o.prazo],
@@ -260,7 +296,7 @@ export async function gerarPdf(o: Orcamento, e: Empresa): Promise<{ blob: Blob; 
     doc.text(`Página ${p} de ${paginas}`, W - M, 289, { align: 'right' })
   }
 
-  const nomeArquivo = `Orcamento-${pad(o.numero)}-${(o.cliente || 'cliente')
+  const nomeArquivo = `${tipo === 'contabilidade' ? 'Contabilidade' : 'Orcamento'}-${pad(o.numero)}-${(o.cliente || 'cliente')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '-')
@@ -279,8 +315,8 @@ export function baixarArquivo(blob: Blob, nome: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-export async function baixarPdf(o: Orcamento, e: Empresa) {
-  const { blob, nome } = await gerarPdf(o, e)
+export async function baixarPdf(o: Orcamento, e: Empresa, tipo: TipoPdf = 'cliente') {
+  const { blob, nome } = await gerarPdf(o, e, tipo)
   baixarArquivo(blob, nome)
 }
 

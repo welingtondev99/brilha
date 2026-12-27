@@ -3,6 +3,8 @@ import Editor from './Admin.tsx'
 import { Clientes, Orcamentos, brl, btnBorda } from './PainelAbas.tsx'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 import { prepararEnvioWhats } from './pdf.ts'
+import { ligarVocabulario } from './corretor.ts'
+import { AvisoCorretor, useDicionario } from './Vocabulario.tsx'
 import {
   EMPRESA_PADRAO,
   STATUS_SOLICITACAO_NOME,
@@ -11,6 +13,7 @@ import {
   excluirOrcamento,
   excluirSolicitacao,
   lerEmpresa,
+  lerVocabulario,
   listarClientes,
   listarHistorico,
   listarOrcamentos,
@@ -21,6 +24,7 @@ import {
   proximoNumero,
   salvarCliente,
   salvarEmpresa,
+  salvarVocabulario,
   salvarOrcamento,
   type Cliente,
   type Empresa,
@@ -48,6 +52,16 @@ const NOME_ABA: Record<Aba, string> = {
 const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 
 export default function Painel({ onSair }: { onSair?: () => void }) {
+  return (
+    <>
+      <Telas onSair={onSair} />
+      <AvisoCorretor />
+    </>
+  )
+}
+
+function Telas({ onSair }: { onSair?: () => void }) {
+  useDicionario()
   const [empresa, setEmpresa] = useState<Empresa>(EMPRESA_PADRAO)
   const [lista, setLista] = useState<ResumoOrcamento[] | null>(null)
   const [clientes, setClientes] = useState<Cliente[]>([])
@@ -80,6 +94,9 @@ export default function Painel({ onSair }: { onSair?: () => void }) {
     recarregar()
     lerEmpresa()
       .then(setEmpresa)
+      .catch(() => {})
+    lerVocabulario()
+      .then((p) => ligarVocabulario(p, (lista) => void salvarVocabulario(lista).catch(falha)))
       .catch(() => {})
   }, [recarregar])
 

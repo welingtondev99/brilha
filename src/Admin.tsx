@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   CNPJ_PROVISORIO,
+  IMPOSTO_PADRAO,
   OBSERVACAO_PADRAO,
   STATUS_NOME,
   calcularTotal,
   subtotalItens,
+  valorImposto,
   type Cliente,
   type ClienteForm,
   type Empresa,
@@ -12,7 +14,8 @@ import {
   type Orcamento,
   type Status,
 } from './orcamentos.ts'
-import { baixarPdf, prepararEnvioWhats } from './pdf.ts'
+import { baixarPdf, prepararEnvioWhats, type TipoPdf } from './pdf.ts'
+import { Vocabulario } from './Vocabulario.tsx'
 import { propsCorretor } from './corretor.ts'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 
@@ -76,6 +79,7 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
   // itens com valor só existem em orçamentos antigos (antes do formato atual)
   const antigos = useMemo(() => subtotalItens(o.itens), [o.itens])
   const total = calcularTotal(o)
+  const imposto = valorImposto(o)
   const envio = useEnvioWhats()
 
   const set = <K extends keyof Orcamento>(k: K, v: Orcamento[K]) => setO((p) => ({ ...p, [k]: v }))
@@ -109,12 +113,12 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
         : { ok: false, texto: `${acao} Mas o orçamento NÃO foi salvo: toque em "Salvar" para tentar de novo.` },
     )
 
-  const baixar = async () => {
+  const baixar = async (tipo: TipoPdf) => {
     setGerando(true)
     try {
       const salvo = await salvar()
-      await baixarPdf(salvo ?? o, empresa)
-      avisoSalvo(salvo, 'PDF baixado.')
+      await baixarPdf(salvo ?? o, empresa, tipo)
+      avisoSalvo(salvo, tipo === 'cliente' ? 'PDF do cliente baixado.' : 'PDF da contabilidade baixado.')
       onBaixou?.(salvo ?? o)
     } finally {
       setGerando(false)
@@ -163,7 +167,7 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
 
   const novoLocal = () => {
     if (!confirm('Começar um novo orçamento? Os campos atuais serão limpos.')) return
-    setO({ ...inicial, clienteId: null, status: 'analise', numero: o.numero + 1, titulo: '', escopo: '', maoDeObra: 0, materiais: 0, itens: [], cliente: '', contato: '', local: '', desconto: 0, prazo: '', pagamento: '', observacoes: OBSERVACAO_PADRAO })
+    setO({ ...inicial, clienteId: null, status: 'analise', numero: o.numero + 1, titulo: '', escopo: '', maoDeObra: 0, materiais: 0, imposto: IMPOSTO_PADRAO, itens: [], cliente: '', contato: '', local: '', desconto: 0, prazo: '', pagamento: '', observacoes: OBSERVACAO_PADRAO })
     setAviso(null)
   }
 
@@ -312,6 +316,7 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
                 />
                 <span className="mt-1 block text-xs text-text-secondary">Dica: linhas começando com “1.”, “2.”… saem como títulos no PDF, e com “-” saem como tópicos.</span>
               </Campo>
+              <Vocabulario texto={[o.titulo, o.prazo, o.pagamento, o.observacoes, o.escopo].join('\n')} />
             </div>
           </section>
 
@@ -330,6 +335,36 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
               <Campo label="Valor total">
                 <output className={`${campo} block cursor-default font-semibold text-primary`} aria-live="polite">
                   {brl(total)}
+                </output>
+              </Campo>
+            </div>
+          </section>
+
+          <section className="rounded-[16px] border border-dashed border-primary/50 bg-surface p-5">
+            <h2 className="text-lg font-semibold">Imposto</h2>
+            <p className="mt-1 text-xs text-text-secondary">Só para você e a contabilidade: não aparece no PDF nem no WhatsApp do cliente.</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <Campo label="Imposto (%)">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  className={campo}
+                  placeholder="0"
+                  value={o.imposto || ''}
+                  onChange={(e) => set('imposto', Math.min(100, Math.max(0, Math.round((Number(e.target.value) || 0) * 100) / 100)))}
+                />
+              </Campo>
+              <Campo label="Valor do imposto">
+                <output className={`${campo} block cursor-default`} aria-live="polite">
+                  {brl(imposto)}
+                </output>
+              </Campo>
+              <Campo label="Valor líquido">
+                <output className={`${campo} block cursor-default`} aria-live="polite">
+                  {brl(total - imposto)}
                 </output>
               </Campo>
             </div>
@@ -386,11 +421,11 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
             </div>
             <button
               type="button"
-              onClick={baixar}
+              onClick={() => baixar('cliente')}
               disabled={!pronto || gerando}
               className="mt-5 w-full rounded-[8px] bg-primary px-4 py-3 font-semibold text-background hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {gerando ? 'Gerando…' : 'Baixar PDF'}
+              {gerando ? 'Gerando…' : 'PDF do cliente'}
             </button>
             <button
               type="button"
@@ -398,8 +433,17 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
               disabled={!pronto || gerando}
               className="mt-3 flex w-full items-center justify-center gap-2 rounded-[8px] border border-success/60 px-4 py-3 font-semibold text-success hover:bg-success/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Enviar PDF no WhatsApp
+              Enviar ao cliente no WhatsApp
             </button>
+            <button
+              type="button"
+              onClick={() => baixar('contabilidade')}
+              disabled={!pronto || gerando}
+              className="mt-3 w-full rounded-[8px] border border-border px-4 py-3 font-semibold hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              PDF da contabilidade
+            </button>
+            <p className="mt-1.5 text-xs text-text-secondary">Com o imposto. Não envie ao cliente.</p>
             {aviso && (
               <p role="status" className={`mt-3 rounded-[8px] border px-3 py-2 text-sm ${aviso.ok ? 'border-success/40 text-success' : 'border-error/40 text-error'}`}>
                 {aviso.ok ? '✓ ' : ''}
