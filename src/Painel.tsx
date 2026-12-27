@@ -3,7 +3,7 @@ import Editor from './Admin.tsx'
 import { Clientes, Orcamentos, brl, btnBorda } from './PainelAbas.tsx'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 import { prepararEnvioWhats } from './pdf.ts'
-import { ligarVocabulario } from './corretor.ts'
+import { ligarVocabulario, revisarTexto } from './corretor.ts'
 import { BotaoImportar, type Importado } from './Importar.tsx'
 import { AvisoCorretor, useDicionario } from './Vocabulario.tsx'
 import {
@@ -147,6 +147,13 @@ function Telas({ onSair }: { onSair?: () => void }) {
       const [{ lerPdf }, { interpretar }] = await Promise.all([import('./lerPdf.ts'), import('./interpretarOrcamento.ts')])
       const { dados, achou, conferir, texto } = interpretar(await lerPdf(arquivo), empresa)
       const o: Orcamento = { ...orcamentoVazio(await proximoNumero()), ...dados }
+      const trocas = new Set<string>()
+      for (const c of ['titulo', 'escopo', 'prazo', 'pagamento', 'observacoes'] as const) {
+        const r = revisarTexto(o[c])
+        o[c] = r.texto
+        r.trocas.forEach((t) => trocas.add(`${t.de} → ${t.para}`))
+      }
+      if (trocas.size) conferir.push(`Corrigi a ortografia: ${[...trocas].join(', ')}.`)
       const igual = (a: string) => a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
       const c = o.cliente && clientes.find((x) => igual(x.nome) === igual(o.cliente))
       if (c) o.clienteId = c.id

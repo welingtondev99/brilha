@@ -262,6 +262,10 @@ const feitas = new Map<string, string>()
 // Palavras trocadas pelo corretor que a pessoa está apagando/reescrevendo agora
 // (ao apagar "Trocar" letra por letra passa-se também por "Troca", por isso são várias)
 const revendo = new Set<string>()
+// Onde começa a palavra que está sendo apagada. Apagar várias palavras é limpar o texto,
+// não insistir numa delas: aí nada é mantido e a correção continua valendo.
+let apagandoEm = -1
+let apagouVarias = false
 
 function notarRevisao(antes: string, depois: string) {
   let p = 0
@@ -269,12 +273,17 @@ function notarRevisao(antes: string, depois: string) {
   let f = 0
   while (f < antes.length - p && f < depois.length - p && antes[antes.length - 1 - f] === depois[depois.length - 1 - f]) f++
   const fim = antes.length - f
-  if (fim === p || fim - p > 32) return // só inseriu, ou apagou um trecho grande
+  if (fim === p) return // só inseriu
+  if (fim - p > 32) apagouVarias = true
   let a = p
   let b = fim
   while (a > 0 && /\p{L}/u.test(antes[a - 1])) a--
   while (b < antes.length && /\p{L}/u.test(antes[b])) b++
   const mexida = antes.slice(a, b).trim().toLowerCase()
+  if (/\p{L}/u.test(mexida)) {
+    if (/[^\p{L}]/u.test(mexida) || (apagandoEm >= 0 && apagandoEm !== a)) apagouVarias = true
+    apagandoEm = a
+  }
   const original = feitas.get(mexida)
   if (original) revendo.add(original)
 }
@@ -312,8 +321,10 @@ function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar
   // a palavra nova pode esclarecer a anterior: "esta" + "funcionando"
   const anterior = palavraAntes(texto, alvo[0])
   const desde = anterior && texto.slice(...anterior).toLowerCase() === 'esta' ? anterior[0] : alvo[0]
-  const insistiu = revendo.has(escrita.toLowerCase())
+  const insistiu = !apagouVarias && revendo.has(escrita.toLowerCase())
   revendo.clear()
+  apagandoEm = -1
+  apagouVarias = false
   if (insistiu && decidir(texto, ...alvo)) {
     // Escreveu de novo do mesmo jeito depois da correção: fica como a pessoa quer
     const certa = decidir(texto, ...alvo)!
@@ -341,6 +352,30 @@ function aoDigitar(el: Campo, antes: string, aplicar: Aplicar) {
 
 const naoRevisados = new WeakSet<Campo>()
 
+// Texto que não foi digitado aqui (ex.: importado de um PDF): só a ortografia
+export function revisarTexto(texto: string): { texto: string; trocas: Troca[] } {
+  const r = corrigirTrecho(texto, 0, texto.length)
+  for (const t of r.trocas) feitas.set(t.para.toLowerCase(), t.de.toLowerCase())
+  return r
+}
+
+// Ao sair do campo: última palavra + o que passou antes de o dicionário carregar
+function aoSair(el: Campo, aplicar: Aplicar) {
+  let atual = el.value
+  const guardar: Aplicar = (v) => {
+    atual = v
+    aplicar(v)
+  }
+  const avisoAntes = aviso
+  terminouPalavra(el, atual, el.selectionStart ?? atual.length, guardar)
+  const r = revisarTexto(atual)
+  if (!r.trocas.length || (el.maxLength > 0 && r.texto.length > el.maxLength)) return
+  const novas = aviso !== avisoAntes && aviso?.tipo === 'corrigiu' ? aviso.trocas : []
+  aplicar(r.texto)
+  aviso = { tipo: 'corrigiu', trocas: [...novas, ...r.trocas], el, aplicar, pos: r.texto.length }
+  avisar()
+}
+
 // Props prontas para um campo de texto livre
 export function propsCorretor(valor: string, aplicar: Aplicar) {
   return {
@@ -355,7 +390,7 @@ export function propsCorretor(valor: string, aplicar: Aplicar) {
     // saiu do campo sem dar espaço: confere a última palavra digitada
     onBlur: (e: { target: Campo }) => {
       if (!naoRevisados.delete(e.target)) return
-      terminouPalavra(e.target, e.target.value, e.target.selectionStart ?? e.target.value.length, aplicar)
+      aoSair(e.target, aplicar)
     },
   }
 }

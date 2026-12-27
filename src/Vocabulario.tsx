@@ -20,12 +20,24 @@ export function useDicionario() {
   useEffect(() => {
     if (carregando) return
     carregando = true
-    import('./dicionario.ts')
-      .then((m) => m.carregarDicionario())
-      .then(ligarDicionario)
-      .catch(() => {
-        carregando = false // sem dicionário, continua valendo a lista curta
-      })
+    // Internet ruim: tenta de novo (5 s, 10 s, 20 s… até 1 min) e assim que a conexão voltar.
+    // Enquanto isso vale a lista curta.
+    let espera = 5000
+    const carregar = () =>
+      import('./dicionario.ts')
+        .then((m) => m.carregarDicionario())
+        .then(ligarDicionario)
+        .catch(() => {
+          const denovo = () => {
+            window.clearTimeout(t)
+            window.removeEventListener('online', denovo)
+            void carregar()
+          }
+          const t = window.setTimeout(denovo, espera)
+          window.addEventListener('online', denovo)
+          espera = Math.min(espera * 2, 60000)
+        })
+    void carregar()
   }, [])
 }
 
