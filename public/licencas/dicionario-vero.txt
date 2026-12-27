@@ -30,3 +30,8 @@ http://pt-br.libreoffice.org/projetos/projeto-vero-verificador-ortografico/
 * (LGPL) version 3 and Mozilla Public License.                        *
 *                                                                     *
 ***********************************************************************
+
+============
+Frequência de uso das palavras: wordfreq (Robyn Speer), https://github.com/rspeer/wordfreq
+Dados sob Creative Commons Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/),
+aqui filtrados, arredondados e convertidos para o mesmo arquivo.

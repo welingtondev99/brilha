@@ -34,10 +34,15 @@ solucao=solução solucoes=soluções opcao=opção opcoes=opções informacao=i
 informacoes=informações construcao=construção ampliacao=ampliação fixacao=fixação mao=mão
 reposicao=reposição inspecao=inspeção avaliacao=avaliação orcar=orçar cobranca=cobrança
 trifasico=trifásico monofasico=monofásico bifasico=bifásico fotocelula=fotocélula conduite=conduíte
+el=ele els=eles vc=você vcs=vocês vç=você tb=também tbm=também mto=muito mta=muita qdo=quando hj=hoje eh=é
+concerto=conserto concertos=consertos concertar=consertar menas=menos seje=seja esteje=esteja
+video=vídeo videos=vídeos ta=tá duvida=dúvida
+tenção=tensão tencao=tensão tençao=tensão conecção=conexão coneccao=conexão conecao=conexão tomda=tomada
+concerteza=com_certeza derrepente=de_repente apartir=a_partir encima=em_cima porisso=por_isso
 conduites=conduítes dimerizavel=dimerizável paineis=painéis brasilia=Brasília goias=Goiás ceilandia=Ceilândia
 `
 
-const MAPA = new Map(PARES.trim().split(/\s+/).map((par) => par.split('=') as [string, string]))
+const MAPA = new Map(PARES.trim().split(/\s+/).map((par) => par.replaceAll('_', ' ').split('=') as [string, string]))
 const COMUNS = new Set(MAPA.values())
 
 // Termos da área que não estão no dicionário e não podem ser "consertados"
@@ -121,19 +126,83 @@ const especial = (texto: string, ini: number, fim: number) => {
   return /[@_\d]|www\.|:\/\/|\p{L}\.\p{L}/u.test(texto.slice(a, b))
 }
 
-const semS = (w: string) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/s$/, '')
+const simples = (w: string) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+const semS = (w: string) => simples(w).replace(/s$/, '')
 
-const SONS: [string, string][] = [['ss', 'c'], ['c', 'ss'], ['s', 'z'], ['z', 's'], ['x', 'ch'], ['ch', 'x'], ['sc', 'c'], ['g', 'j'], ['j', 'g'], ['s', 'c'], ['c', 's'], ['s', 'ss'], ['ss', 's']]
-function porSom(k: string, d: Dicionario) {
-  const base = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+// Letras com o mesmo som, o erro mais comum: "cosinha", "asertando", "fiassao"
+const SONS = 'ss>c c>ss s>z z>s x>ch ch>x sc>c g>j j>g s>c c>s s>ss ss>s u>l l>u'.split(' ').map((x) => x.split('>'))
+function porSom(base: string, d: Dicionario) {
   const achadas = new Set<string>()
   for (const [de, para] of SONS)
-    for (let i = base.indexOf(de, 1); i > 0; i = base.indexOf(de, i + 1)) {
-      const tentativa = base.slice(0, i) + para + base.slice(i + de.length)
-      const w = MAPA.get(tentativa) ?? (d.existe(tentativa) ? tentativa : d.comAcento(tentativa))
-      if (w) achadas.add(w)
+    for (let i = base.indexOf(de, 1); i > 0; i = base.indexOf(de, i + 1))
+      for (const w of d.variantes(base.slice(0, i) + para + base.slice(i + de.length))) achadas.add(w)
+  return achadas
+}
+
+// Palavras que também são comuns sem acento na área: "chave faca", "baia", "maca"...
+const DUPLAS = new Set('faca facas baia baias ira forca forcas maca macas avo avos caca regia media medias poco pocos copia publica medica anuncio valida formula'.split(' '))
+
+// Palavras da área ganham preferência: "tomda" é tomada, não toda
+const AREA = new Set(
+  `tomada tomadas quadro quadros cabo cabos fio fios caixa caixas chuveiro chuveiros disjuntor disjuntores interruptor
+  interruptores quarto quartos cozinha banheiro banheiros sala salas corredor garagem varanda jardim piscina parede paredes
+  teto piso gesso forro sanca pendente pendentes lustre refletor refletores ventilador queimado queimada queimados queimadas
+  curto circuito circuitos aterramento cabeamento bomba motor sensor portaria elevador troca reparo conserto`.split(/\s+/),
+)
+const usoDe = (w: string, d: Dicionario) => (AREA.has(w) ? d.uso(w) + 2.2 : Math.max(d.uso(w), COMUNS.has(w) ? 4 : 0))
+
+// A palavra mais provável para algo que não está no dicionário, ou null se houver dúvida
+function maisProvavel(k: string, d: Dicionario): string | null {
+  const base = simples(k)
+  const notas = new Map<string, number>()
+  const por = (w: string, custo: number) => {
+    const n = usoDe(w, d) - custo
+    if (n > (notas.get(w) ?? -9)) notas.set(w, n)
+  }
+  for (const w of d.variantes(k)) por(w, 0)
+  if (base.length >= 4) for (const w of porSom(base, d)) por(w, 0.4)
+  if (base.length >= 5 || (base.length === 4 && !notas.size))
+    for (const w of d.parecidas(k)) {
+      // só singular x plural não é erro de digitação
+      if (semS(w) === semS(k) && simples(w) !== base) {
+        if (!notas.size) return null
+        continue
+      }
+      const b = simples(w)
+      // trocar vogal parecida (e/i, o/u) ou dobrar letra é mais comum que trocar qualquer letra
+      const leve = b.replace(/i/g, 'e').replace(/u/g, 'o').replace(/(.)\1/g, '$1') === base.replace(/i/g, 'e').replace(/u/g, 'o').replace(/(.)\1/g, '$1')
+      por(w, leve ? 0.7 : 1.4)
     }
-  return [...achadas]
+  const [melhor, segunda] = [...notas].sort((a, b) => b[1] - a[1])
+  if (!melhor) return null
+  const [w, nota] = melhor
+  const soAcento = simples(w) === base
+  // quanto mais curta a palavra, mais certeza é preciso
+  const minimo = soAcento ? 0 : base.length <= 5 ? 3.5 : 1
+  const folga = soAcento ? 0.3 : base.length <= 5 ? 1.5 : 0.7
+  if (nota < minimo || (segunda && nota - segunda[1] < folga)) return null
+  // palavra bastante usada mesmo fora do dicionário (nome, marca, estrangeira)
+  if (!soAcento && d.uso(k) >= 3 && d.uso(w) - d.uso(k) < 2.5) return null
+  return w
+}
+
+// Existe sem acento, mas quase sempre é a outra: "historia" -> história
+function faltouAcento(k: string, d: Dicionario): string | null {
+  if (k !== simples(k) || DUPLAS.has(k)) return null
+  const [a] = d.variantes(k).filter((w) => w !== k).sort((x, y) => d.uso(y) - d.uso(x))
+  return a && d.uso(a) >= 2.5 && d.uso(a) - d.uso(k) >= 1 ? a : null
+}
+
+// "esta" x "está": decide pelas palavras vizinhas
+function peloContexto(k: string, texto: string, ini: number, fim: number): string | null {
+  if (k !== 'esta') return null
+  const antes = texto.slice(0, ini).match(/(\p{L}+) +$/u)?.[1].toLowerCase() ?? ''
+  const depois = texto.slice(fim).match(/^ +(\p{L}+)(?=[^\p{L}])/u)?.[1].toLowerCase() ?? ''
+  const sim =
+    /^(não|nao|ele|ela|você|já|ja|também|onde|tudo|isso|quem|ainda|só|nada)$/.test(antes) ||
+    /([aei]ndo|[ai]do)$/.test(depois) ||
+    /^(em|com|sem|no|na|nos|nas|muito|muita|bem|mal|tudo|pronto|pronta|certo|certa|errado|errada|bom|boa|ok|quase|aqui|ali|solto|solta|aberto|aberta)$/.test(depois)
+  return sim ? 'está' : null
 }
 
 function decidir(texto: string, ini: number, fim: number): string | null {
@@ -146,25 +215,23 @@ function decidir(texto: string, ini: number, fim: number): string | null {
 
   const comum = MAPA.get(k)
   if (comum) return formato(comum)
-  if (!dic || p.length < 3 || JARGAO.has(k) || dic.existe(k)) return null
+  const vizinha = peloContexto(k, texto, ini, fim)
+  if (vizinha) return formato(vizinha)
+  if (!dic || p.length < 2 || JARGAO.has(k)) return null
   if (!tudoMaiusculo && p.slice(1) !== k.slice(1)) return null // iPhone, WiFi
   if (texto[ini - 1] === '-' || texto[fim] === '-') return null
   // Maiúscula no meio da frase costuma ser nome próprio: não mexe
   if (inicial && !tudoMaiusculo && !/(^|[\n.!?:])[\s\d.)("“•*–-]*$/.test(texto.slice(Math.max(0, ini - 20), ini))) return null
   if (tudoMaiusculo && p.length < 5) return null // siglas
+  if (/\d\s*$/.test(texto.slice(0, ini)) && p.length < 4) return null // medidas: "10 ha", "3 cv"
 
-  const acentuada = dic.comAcento(k)
-  if (acentuada) return formato(acentuada)
-  if (tudoMaiusculo || p.length < 6) return null
-  // Troca comum de som: "cosinha" -> cozinha, "fiassao" -> fiação
-  const sons = porSom(k, dic)
-  if (sons.length === 1) return formato(sons[0])
-  // Só singular x plural não é erro de digitação
-  const perto = dic.parecidas(k)
-  if (perto.some((w) => semS(w) === semS(k))) return null
-  if (perto.length === 1) return formato(perto[0])
-  const comuns = perto.filter((w) => COMUNS.has(w))
-  return comuns.length === 1 ? formato(comuns[0]) : null
+  if (dic.existe(k)) {
+    const a = faltouAcento(k, dic)
+    return a && formato(a)
+  }
+  const certa = maisProvavel(k, dic)
+  if (!certa || (simples(certa) !== simples(k) && (tudoMaiusculo || p.length < 4))) return null
+  return formato(certa)
 }
 
 // Corrige as palavras inteiras entre `de` e `ate`
@@ -231,6 +298,9 @@ function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar
   const alvo = palavraAntes(texto, pos)
   if (!alvo) return aplicar(texto)
   const escrita = texto.slice(...alvo)
+  // a palavra nova pode esclarecer a anterior: "esta" + "funcionando"
+  const anterior = palavraAntes(texto, alvo[0])
+  const desde = anterior && texto.slice(...anterior).toLowerCase() === 'esta' ? anterior[0] : alvo[0]
   const insistiu = revendo === escrita.toLowerCase()
   revendo = null
   if (insistiu && decidir(texto, ...alvo)) {
@@ -242,7 +312,7 @@ function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar
     avisar()
     return
   }
-  corrigir(el, texto, ...alvo, pos, aplicar)
+  corrigir(el, texto, desde, alvo[1], pos, aplicar)
 }
 
 function aoDigitar(el: Campo, antes: string, aplicar: Aplicar) {
@@ -287,8 +357,8 @@ function trocarPerto(a: AvisoCorrecao, de: string, para: string, vezes: number) 
   let texto = a.el.value
   for (let n = 0; n < vezes; n++) {
     let melhor = -1
-    for (const m of texto.matchAll(/\p{L}+/gu))
-      if (m[0] === de && (melhor < 0 || Math.abs(m.index - a.pos) < Math.abs(melhor - a.pos))) melhor = m.index
+    for (const m of texto.matchAll(new RegExp(`(?<!\\p{L})${de}(?!\\p{L})`, 'gu')))
+      if ((melhor < 0 || Math.abs(m.index - a.pos) < Math.abs(melhor - a.pos))) melhor = m.index
     if (melhor < 0) break
     texto = texto.slice(0, melhor) + para + texto.slice(melhor + de.length)
   }

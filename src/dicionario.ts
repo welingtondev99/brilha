@@ -9,6 +9,10 @@ export type Dicionario = {
   comAcento: (palavra: string) => string | null
   // "intalação" -> ["instalação"]: palavras a uma letra de distância (sem contar acentos)
   parecidas: (palavra: string) => string[]
+  // todas as formas que só diferem no acento: "historia" -> ["história"]
+  variantes: (palavra: string) => string[]
+  // quanto a palavra é usada no dia a dia: 0 (nunca vista) a ~7 ("de", "que")
+  uso: (palavra: string) => number
 }
 
 export const semAcento = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -18,11 +22,17 @@ export async function carregarDicionario(): Promise<Dicionario> {
   if (!res.ok || !res.body) throw new Error('Dicionário indisponível.')
   const buf = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
   const tam = new DataView(buf).getUint32(0, true)
-  const [alfabeto, lista] = new TextDecoder().decode(new Uint8Array(buf, 4, tam)).split('\n')
+  const [alfabeto, lista, ...niveis] = new TextDecoder().decode(new Uint8Array(buf, 4, tam)).split('\n')
   const arestas = new Uint32Array(buf.slice(4 + tam))
   const letras = [...alfabeto]
   const bases = letras.map(semAcento)
   const preferidas = new Map(lista.split(' ').map((w) => [semAcento(w), w]))
+
+  const usos = new Map<string, number>()
+  for (const l of niveis) {
+    const [n, ...ws] = l.split(' ')
+    for (const w of ws) usos.set(w, Number(n) / 10)
+  }
 
   const existe = (w: string) => {
     let no = 1
@@ -87,5 +97,7 @@ export async function carregarDicionario(): Promise<Dicionario> {
     existe,
     comAcento,
     parecidas: (w) => buscar(semAcento(w), 1),
+    variantes: (w) => buscar(semAcento(w), 0),
+    uso: (w) => usos.get(w) ?? 0,
   }
 }

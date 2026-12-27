@@ -1,7 +1,8 @@
 // Gera src/dicionario.bin a partir do dicionário VERO (pt-BR, LibreOffice).
 // Só precisa rodar de novo para atualizar o dicionário:
 //   npm i --no-save dictionary-pt
-//   node --max-old-space-size=4000 scripts/gerar-dicionario.mjs [pasta do dictionary-pt]
+//   pip install wordfreq, e exportar "palavra<TAB>zipf" do português para um .tsv
+//   node --max-old-space-size=4000 scripts/gerar-dicionario.mjs <pasta do dictionary-pt> <frequencias.tsv>
 //
 // Todas as formas (plural, feminino, conjugação...) viram um grafo de letras compacto.
 // Cada aresta ocupa 32 bits: letra (6) | fim de palavra (1) | última do nó (1) | destino (24).
@@ -107,10 +108,23 @@ for (const [n, i] of inicio)
     arestas[i + j] = ((alfabeto.indexOf(e.l) << 26) | (e.fim ? 1 << 25 : 0) | (j === n.k.length - 1 ? 1 << 24 : 0) | (inicio.get(e.n) ?? 0)) >>> 0
   })
 
-// Arquivo: tamanho do texto (4 bytes) + texto (alfabeto \n preferidas) + arestas, tudo comprimido
-const texto = Buffer.from(alfabeto + '\n' + preferidas.join(' '))
+// Quanto cada palavra é usada no dia a dia (escala zipf x10: 60 = muito comum, 20 = rara).
+// Uma linha por nível, para o corretor escolher a palavra mais provável.
+const niveis = new Map()
+let comUso = 0
+for (const l of fs.readFileSync(process.argv[3], 'utf8').split('\n')) {
+  const [w, z] = l.split('\t')
+  if (!w || !letras(w) || Number(z) < (formas.has(w) ? 1.5 : 3)) continue
+  const n = Math.round(Number(z) * 10)
+  ;(niveis.get(n) ?? niveis.set(n, []).get(n)).push(w)
+  comUso++
+}
+const usos = [...niveis].map(([n, ws]) => n + ' ' + ws.sort().join(' '))
+
+// Arquivo: tamanho do texto (4 bytes) + texto (alfabeto \n preferidas \n usos...) + arestas, tudo comprimido
+const texto = Buffer.from([alfabeto, preferidas.join(' '), ...usos].join('\n'))
 const cab = Buffer.alloc(4)
 cab.writeUInt32LE(texto.length)
 const bin = zlib.gzipSync(Buffer.concat([cab, texto, Buffer.from(arestas.buffer)]), { level: 9 })
 fs.writeFileSync('src/dicionario.bin', bin)
-console.log(`${palavras.length} palavras, ${total} arestas, ${preferidas.length} preferidas, ${(bin.length / 1e6).toFixed(2)} MB`)
+console.log(`${palavras.length} palavras, ${total} arestas, ${preferidas.length} preferidas, ${comUso} com frequência, ${(bin.length / 1e6).toFixed(2)} MB`)
