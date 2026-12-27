@@ -1,4 +1,5 @@
 import type { Dicionario } from './dicionario.ts'
+import { pontuar } from './pontuacao.ts'
 
 // Corretor automático (português do Brasil), feito no próprio aparelho:
 // nenhum texto é enviado para fora.
@@ -258,8 +259,9 @@ function corrigirTrecho(texto: string, de: number, ate: number) {
 // ---------------------------------------------------------------
 // Correções já feitas nesta sessão (certa -> como a pessoa escreveu)
 const feitas = new Map<string, string>()
-// A pessoa está apagando/reescrevendo uma palavra que o corretor trocou
-let revendo: string | null = null
+// Palavras trocadas pelo corretor que a pessoa está apagando/reescrevendo agora
+// (ao apagar "Trocar" letra por letra passa-se também por "Troca", por isso são várias)
+const revendo = new Set<string>()
 
 function notarRevisao(antes: string, depois: string) {
   let p = 0
@@ -274,18 +276,27 @@ function notarRevisao(antes: string, depois: string) {
   while (b < antes.length && /\p{L}/u.test(antes[b])) b++
   const mexida = antes.slice(a, b).trim().toLowerCase()
   const original = feitas.get(mexida)
-  if (original) revendo = original
+  if (original) revendo.add(original)
 }
 
 function corrigir(el: Campo, texto: string, de: number, ate: number, cursor: number, aplicar: Aplicar) {
   const r = corrigirTrecho(texto, de, ate)
-  if (!r.trocas.length || (el.maxLength > 0 && r.texto.length > el.maxLength)) return aplicar(texto)
+  const depois = cursor + r.texto.length - texto.length
+  // pontuação: do fim da palavra anterior até o cursor
+  const p = pontuar(r.texto, Math.max(0, texto.slice(0, de).search(/[^\p{L}\n]*$/u)), depois, depois, (w) => vocabulario.has(w))
+  if (p.texto === texto || (el.maxLength > 0 && p.texto.length > el.maxLength)) return aplicar(texto)
   for (const t of r.trocas) feitas.set(t.para.toLowerCase(), t.de.toLowerCase())
-  const nova = cursor + r.texto.length - texto.length
-  aplicar(r.texto)
-  aviso = { tipo: 'corrigiu', trocas: r.trocas, el, aplicar, pos: nova }
-  avisar()
-  if (document.activeElement === el) requestAnimationFrame(() => el.setSelectionRange(nova, nova))
+  // maiúscula posta pelo corretor: se a pessoa reescrever em minúscula, fica
+  for (const m of p.texto.slice(0, p.cursor).slice(-60).matchAll(/\p{Lu}\p{Ll}*/gu)) {
+    const k = m[0].toLowerCase()
+    if (!feitas.has(k)) feitas.set(k, k)
+  }
+  aplicar(p.texto)
+  if (r.trocas.length) {
+    aviso = { tipo: 'corrigiu', trocas: r.trocas, el, aplicar, pos: p.cursor }
+    avisar()
+  }
+  if (document.activeElement === el) requestAnimationFrame(() => el.setSelectionRange(p.cursor, p.cursor))
 }
 
 // Última palavra antes do cursor: [início, fim]
@@ -301,8 +312,8 @@ function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar
   // a palavra nova pode esclarecer a anterior: "esta" + "funcionando"
   const anterior = palavraAntes(texto, alvo[0])
   const desde = anterior && texto.slice(...anterior).toLowerCase() === 'esta' ? anterior[0] : alvo[0]
-  const insistiu = revendo === escrita.toLowerCase()
-  revendo = null
+  const insistiu = revendo.has(escrita.toLowerCase())
+  revendo.clear()
   if (insistiu && decidir(texto, ...alvo)) {
     // Escreveu de novo do mesmo jeito depois da correção: fica como a pessoa quer
     const certa = decidir(texto, ...alvo)!
@@ -312,6 +323,7 @@ function terminouPalavra(el: Campo, texto: string, pos: number, aplicar: Aplicar
     avisar()
     return
   }
+  if (insistiu) return aplicar(texto) // reescreveu assim de propósito
   corrigir(el, texto, desde, alvo[1], pos, aplicar)
 }
 
@@ -357,10 +369,11 @@ function trocarPerto(a: AvisoCorrecao, de: string, para: string, vezes: number) 
   let texto = a.el.value
   for (let n = 0; n < vezes; n++) {
     let melhor = -1
-    for (const m of texto.matchAll(new RegExp(`(?<!\\p{L})${de}(?!\\p{L})`, 'gu')))
+    for (const m of texto.matchAll(new RegExp(`(?<!\\p{L})${de}(?!\\p{L})`, 'giu')))
       if ((melhor < 0 || Math.abs(m.index - a.pos) < Math.abs(melhor - a.pos))) melhor = m.index
     if (melhor < 0) break
-    texto = texto.slice(0, melhor) + para + texto.slice(melhor + de.length)
+    const alta = texto[melhor] !== texto[melhor].toLowerCase()
+    texto = texto.slice(0, melhor) + (alta ? maiuscula(para) : para) + texto.slice(melhor + de.length)
   }
   a.aplicar(texto)
 }
