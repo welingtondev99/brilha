@@ -4,6 +4,7 @@ import { Clientes, Orcamentos, brl, btnBorda } from './PainelAbas.tsx'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 import { prepararEnvioWhats } from './pdf.ts'
 import { ligarVocabulario } from './corretor.ts'
+import { BotaoImportar, type Importado } from './Importar.tsx'
 import { AvisoCorretor, useDicionario } from './Vocabulario.tsx'
 import {
   EMPRESA_PADRAO,
@@ -39,7 +40,7 @@ import {
 // Funciona com Supabase (login + nuvem) ou, sem as chaves, em modo local (dados só neste navegador).
 
 type Aba = 'inicio' | 'solicitacoes' | 'orcamentos' | 'clientes'
-type Tela = { tipo: 'lista' } | { tipo: 'editor'; chave: number; inicial: Orcamento; existente: boolean }
+type Tela = { tipo: 'lista' } | { tipo: 'editor'; chave: number; inicial: Orcamento; existente: boolean; importado?: Importado }
 type Aviso = { ok: boolean; texto: string } | null
 
 const NOME_ABA: Record<Aba, string> = {
@@ -105,10 +106,10 @@ function Telas({ onSair }: { onSair?: () => void }) {
     setAviso(null)
   }
 
-  const abrir = (inicial: Orcamento, id?: string, solicitacao?: string) => {
+  const abrir = (inicial: Orcamento, id?: string, solicitacao?: string, importado?: Importado) => {
     idRef.current = id
     solicitacaoRef.current = solicitacao
-    setTela({ tipo: 'editor', chave: ++chave.current, inicial, existente: !!id })
+    setTela({ tipo: 'editor', chave: ++chave.current, inicial, existente: !!id, importado })
   }
 
   // Novo orçamento em branco, a partir de um cliente ou a partir de uma solicitação do site.
@@ -133,6 +134,28 @@ function Telas({ onSair }: { onSair?: () => void }) {
       abrir(o, undefined, s?.id)
     } catch (e) {
       falha(e)
+    }
+  }
+
+  // Orçamento feito em outro modelo: lê o PDF aqui mesmo e abre o editor já preenchido.
+  // Nada é salvo até a pessoa conferir e tocar em Salvar.
+  const [lendoPdf, setLendoPdf] = useState(false)
+  const importar = async (arquivo: File) => {
+    setLendoPdf(true)
+    setAviso(null)
+    try {
+      const [{ lerPdf }, { interpretar }] = await Promise.all([import('./lerPdf.ts'), import('./interpretarOrcamento.ts')])
+      const { dados, achou, conferir, texto } = interpretar(await lerPdf(arquivo), empresa)
+      const o: Orcamento = { ...orcamentoVazio(await proximoNumero()), ...dados }
+      const igual = (a: string) => a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+      const c = o.cliente && clientes.find((x) => igual(x.nome) === igual(o.cliente))
+      if (c) o.clienteId = c.id
+      abrir(o, undefined, undefined, { arquivo: arquivo.name, achou, conferir, texto })
+      window.scrollTo(0, 0)
+    } catch (e) {
+      falha(e)
+    } finally {
+      setLendoPdf(false)
     }
   }
 
@@ -225,6 +248,7 @@ function Telas({ onSair }: { onSair?: () => void }) {
         key={tela.chave}
         inicial={tela.inicial}
         existente={tela.existente}
+        importado={tela.importado}
         empresa={empresa}
         onEmpresa={onEmpresa}
         clientes={clientes}
@@ -294,7 +318,7 @@ function Telas({ onSair }: { onSair?: () => void }) {
           )}
 
           {aba === 'inicio' && (
-            <Inicio lista={lista} solicitacoes={solicitacoes} clientes={clientes} irPara={irPara} onNovoOrcamento={() => novo()} onNovoCliente={() => irPara('clientes')} onEditar={abrirExistente} />
+            <Inicio lista={lista} solicitacoes={solicitacoes} clientes={clientes} irPara={irPara} onNovoOrcamento={() => novo()} onImportar={importar} lendoPdf={lendoPdf} onNovoCliente={() => irPara('clientes')} onEditar={abrirExistente} />
           )}
 
           {aba === 'solicitacoes' && (
@@ -316,6 +340,8 @@ function Telas({ onSair }: { onSair?: () => void }) {
               filtro={filtro}
               setFiltro={setFiltro}
               onNovo={() => novo()}
+              onImportar={importar}
+              lendoPdf={lendoPdf}
               onAbrir={abrirExistente}
               onDuplicar={duplicar}
               onExcluir={excluir}
@@ -342,6 +368,8 @@ function Inicio(p: {
   clientes: Cliente[]
   irPara: (a: Aba) => void
   onNovoOrcamento: () => void
+  onImportar: (f: File) => void
+  lendoPdf: boolean
   onNovoCliente: () => void
   onEditar: (id: string) => void
 }) {
@@ -366,6 +394,7 @@ function Inicio(p: {
         <button type="button" onClick={p.onNovoOrcamento} className="rounded-[8px] bg-primary px-4 py-2.5 font-semibold text-background hover:bg-primary-hover">
           + Novo orçamento
         </button>
+        <BotaoImportar onEscolher={p.onImportar} lendo={p.lendoPdf} />
         <button type="button" onClick={p.onNovoCliente} className={`${btnBorda} px-4 py-2.5`}>
           + Cadastrar cliente
         </button>

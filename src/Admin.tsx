@@ -16,6 +16,7 @@ import {
 } from './orcamentos.ts'
 import { baixarPdf, prepararEnvioWhats, type TipoPdf } from './pdf.ts'
 import { Vocabulario } from './Vocabulario.tsx'
+import { AvisoImportado, type Importado } from './Importar.tsx'
 import { propsCorretor } from './corretor.ts'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 
@@ -44,6 +45,8 @@ type EditorProps = {
   inicial: Orcamento
   // true quando abriu um orçamento já salvo (edição)
   existente?: boolean
+  // veio de um PDF de outro modelo: mostra o que conferir
+  importado?: Importado
   empresa: Empresa
   onEmpresa: (e: Empresa) => void
   // Com Supabase: salva na nuvem. Sem Supabase: não existe (modo local).
@@ -59,7 +62,7 @@ type EditorProps = {
   onBaixou?: (o: Orcamento) => void
 }
 
-export default function Editor({ inicial, existente = false, empresa, onEmpresa, onSalvar, clientes, onCadastrarCliente, carregarHistorico, onVoltar, onSair, onBaixou }: EditorProps) {
+export default function Editor({ inicial, existente = false, importado, empresa, onEmpresa, onSalvar, clientes, onCadastrarCliente, carregarHistorico, onVoltar, onSair, onBaixou }: EditorProps) {
   const [editEmpresa, setEditEmpresa] = useState(false)
   const [historico, setHistorico] = useState<Evento[]>([])
   const recarregarHistorico = useCallback(() => {
@@ -196,7 +199,8 @@ export default function Editor({ inicial, existente = false, empresa, onEmpresa,
       </header>
 
       <main className="mx-auto grid max-w-6xl gap-8 px-5 py-8 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
+          {importado && !jaSalvo && <AvisoImportado i={importado} />}
           <section className="rounded-[16px] border border-border bg-surface p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">Dados da empresa</h2>

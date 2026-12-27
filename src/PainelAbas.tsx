@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { propsCorretor } from './corretor.ts'
+import { BotaoImportar } from './Importar.tsx'
 import {
   STATUS_NOME,
   excluirCliente,
@@ -43,6 +44,8 @@ export function Orcamentos(p: {
   filtro: Status | 'todos'
   setFiltro: (v: Status | 'todos') => void
   onNovo: () => void
+  onImportar: (f: File) => void
+  lendoPdf: boolean
   onAbrir: (id: string) => void
   onDuplicar: (id: string) => void
   onExcluir: (r: ResumoOrcamento) => void
@@ -75,9 +78,12 @@ export function Orcamentos(p: {
             </p>
           )}
         </div>
-        <button type="button" onClick={p.onNovo} className="rounded-[8px] bg-primary px-4 py-2.5 font-semibold text-background hover:bg-primary-hover">
-          + Novo orçamento
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={p.onNovo} className="rounded-[8px] bg-primary px-4 py-2.5 font-semibold text-background hover:bg-primary-hover">
+            + Novo orçamento
+          </button>
+          <BotaoImportar onEscolher={p.onImportar} lendo={p.lendoPdf} />
+        </div>
       </div>
 
       <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="Filtrar por situação">
