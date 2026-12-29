@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Rotulo, brl, btnBorda, campo, dataBR } from './PainelAbas.tsx'
+import { CampoValor } from './CampoValor.tsx'
 import { hoje, type Cliente } from './orcamentos.ts'
 import {
   excluirDiaria,
@@ -293,7 +294,7 @@ function FormObra(p: { inicial: ObraForm; nova: boolean; clientes: Cliente[]; on
           <input maxLength={150} list="obra-donos" className={campo} value={f.dono} onChange={(e) => set('dono', e.target.value)} />
         </Rotulo>
         <Rotulo label="Valor fechado (R$)">
-          <input type="number" inputMode="decimal" min={0} max={9999999999} step="0.01" placeholder="0,00" className={campo} value={f.valor || ''} onChange={(e) => setF((s) => ({ ...s, valor: Number(e.target.value) || 0 }))} />
+          <CampoValor className={campo} valor={f.valor} onValor={(v) => setF((s) => ({ ...s, valor: v }))} />
         </Rotulo>
       </div>
       <datalist id="obra-donos">
@@ -398,7 +399,7 @@ function Diarias({ obra, nomes, onMudou, onErro }: { obra: Obra; nomes: string[]
             <input type="number" inputMode="decimal" min={0.5} max={999} step="0.5" className={campo} value={f.quantidade || ''} onChange={(e) => set('quantidade', Number(e.target.value) || 0)} />
           </Rotulo>
           <Rotulo label="Valor (R$)" obrigatorio>
-            <input type="number" inputMode="decimal" min={0} step="0.01" placeholder="0,00" className={campo} value={f.valor || ''} onChange={(e) => set('valor', Number(e.target.value) || 0)} />
+            <CampoValor className={campo} valor={f.valor} onValor={(v) => set('valor', v)} />
           </Rotulo>
           <Rotulo label="Observação" className="col-span-2">
             <input maxLength={300} className={campo} value={f.observacao} onChange={(e) => set('observacao', e.target.value)} />
@@ -535,7 +536,7 @@ function Recebimentos({ obra, onMudou, onErro }: { obra: Obra; onMudou: () => Pr
         <h3 className="font-semibold">{id ? 'Editar recebimento' : 'Lançar recebimento'}</h3>
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Rotulo label="Recebi (R$)" obrigatorio>
-            <input type="number" inputMode="decimal" min={0} step="0.01" placeholder="0,00" className={campo} value={f.valor || ''} onChange={(e) => set('valor', Number(e.target.value) || 0)} />
+            <CampoValor className={campo} valor={f.valor} onValor={(v) => set('valor', v)} />
           </Rotulo>
           <Rotulo label="Data" obrigatorio>
             <input type="date" className={campo} value={f.data} onChange={(e) => set('data', e.target.value)} />

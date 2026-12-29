@@ -18,6 +18,7 @@ import { baixarPdf, prepararEnvioWhats, type TipoPdf } from './pdf.ts'
 import { Vocabulario } from './Vocabulario.tsx'
 import { AvisoImportado, type Importado } from './Importar.tsx'
 import { propsCorretor } from './corretor.ts'
+import { CampoValor } from './CampoValor.tsx'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 
 // Editor de orçamento + geração do PDF.
@@ -331,10 +332,10 @@ export default function Editor({ inicial, existente = false, importado, empresa,
             <p className="mt-1 text-xs text-text-secondary">Preencha mão de obra e/ou materiais. O total é somado sozinho.</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <Campo label="Mão de obra (R$)">
-                <input type="number" inputMode="decimal" min={0} step="0.01" className={campo} placeholder="0,00" value={o.maoDeObra || ''} onChange={(e) => set('maoDeObra', Number(e.target.value) || 0)} />
+                <CampoValor className={campo} valor={o.maoDeObra} onValor={(v) => set('maoDeObra', v)} />
               </Campo>
               <Campo label="Materiais (R$)">
-                <input type="number" inputMode="decimal" min={0} step="0.01" className={campo} placeholder="0,00" value={o.materiais || ''} onChange={(e) => set('materiais', Number(e.target.value) || 0)} />
+                <CampoValor className={campo} valor={o.materiais} onValor={(v) => set('materiais', v)} />
               </Campo>
               <Campo label="Valor total">
                 <output className={`${campo} block cursor-default font-semibold text-primary`} aria-live="polite">
@@ -379,7 +380,7 @@ export default function Editor({ inicial, existente = false, importado, empresa,
             <p className="mt-1 text-xs text-text-secondary">Opcionais: só aparecem no PDF se forem preenchidos.</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Campo label="Desconto (R$)">
-                <input type="number" inputMode="decimal" min={0} step="0.01" className={campo} value={o.desconto || ''} onChange={(e) => set('desconto', Number(e.target.value) || 0)} />
+                <CampoValor className={campo} valor={o.desconto} onValor={(v) => set('desconto', v)} />
               </Campo>
               <Campo label="Prazo de execução">
                 <input className={campo} placeholder="Ex.: 5 dias úteis" {...propsCorretor(o.prazo, (v) => set('prazo', v))} />
