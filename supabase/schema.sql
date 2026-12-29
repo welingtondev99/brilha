@@ -382,3 +382,75 @@ begin
   end if;
 end;
 $$;
+
+-- ---------- Obras, diárias e recebimentos ----------
+-- Obra: valor fechado com o cliente. As diárias descontam dele e os recebimentos
+-- mostram quanto já entrou (as contas são feitas na tela).
+create table if not exists public.obras (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  nome           text not null check (length(trim(nome)) > 0 and length(nome) <= 150),
+  endereco       text not null check (length(trim(endereco)) > 0 and length(endereco) <= 300),
+  responsavel    text not null default '' check (length(responsavel) <= 150),
+  dono           text not null default '' check (length(dono) <= 150),
+  valor          numeric(12, 2) not null default 0 check (valor >= 0),
+  criado_em      timestamptz not null default now(),
+  atualizado_em  timestamptz not null default now(),
+  unique (id, user_id)
+);
+create index if not exists obras_user_idx on public.obras (user_id, criado_em desc);
+
+create table if not exists public.obra_diarias (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  obra_id      uuid not null,
+  data         date not null default current_date,
+  trabalhador  text not null check (length(trim(trabalhador)) > 0 and length(trabalhador) <= 150),
+  -- 1 = dia inteiro, 0.5 = meia diária; valor = preço de UMA diária
+  quantidade   numeric(5, 2) not null default 1 check (quantidade > 0),
+  valor        numeric(12, 2) not null check (valor > 0),
+  observacao   text not null default '' check (length(observacao) <= 300),
+  criado_em    timestamptz not null default now(),
+  -- a diária só pode ser ligada a uma obra do MESMO usuário
+  foreign key (obra_id, user_id) references public.obras (id, user_id) on delete cascade
+);
+create index if not exists obra_diarias_obra_idx on public.obra_diarias (obra_id, user_id);
+create index if not exists obra_diarias_user_idx on public.obra_diarias (user_id);
+
+create table if not exists public.obra_recebimentos (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  obra_id      uuid not null,
+  data         date not null default current_date,
+  valor        numeric(12, 2) not null check (valor > 0),
+  observacao   text not null default '' check (length(observacao) <= 300),
+  criado_em    timestamptz not null default now(),
+  foreign key (obra_id, user_id) references public.obras (id, user_id) on delete cascade
+);
+create index if not exists obra_recebimentos_obra_idx on public.obra_recebimentos (obra_id, user_id);
+create index if not exists obra_recebimentos_user_idx on public.obra_recebimentos (user_id);
+
+drop trigger if exists obras_atualizado on public.obras;
+create trigger obras_atualizado
+  before update on public.obras
+  for each row execute function public.tocar_atualizado_em();
+
+alter table public.obras        enable row level security;
+alter table public.obra_diarias enable row level security;
+alter table public.obra_recebimentos enable row level security;
+
+drop policy if exists "obras: dono" on public.obras;
+create policy "obras: dono" on public.obras
+  for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "obra_diarias: dono" on public.obra_diarias;
+create policy "obra_diarias: dono" on public.obra_diarias
+  for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "obra_recebimentos: dono" on public.obra_recebimentos;
+create policy "obra_recebimentos: dono" on public.obra_recebimentos
+  for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+revoke all on public.obras, public.obra_diarias, public.obra_recebimentos from anon, authenticated;
+grant select, insert, update, delete on public.obras, public.obra_diarias, public.obra_recebimentos to authenticated;

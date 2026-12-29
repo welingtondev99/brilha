@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Editor from './Admin.tsx'
 import { Clientes, Orcamentos, brl, btnBorda } from './PainelAbas.tsx'
+import { Obras } from './Obras.tsx'
 import { AcoesConta, AvisoEnvio, useEnvioWhats } from './Conta.tsx'
 import { prepararEnvioWhats } from './pdf.ts'
 import { ligarVocabulario, revisarTexto } from './corretor.ts'
@@ -36,10 +37,10 @@ import {
   type StatusSolicitacao,
 } from './orcamentos.ts'
 
-// Painel de administração: Início, Solicitações, Orçamentos e Clientes.
+// Painel de administração: Início, Solicitações, Orçamentos, Obras e Clientes.
 // Funciona com Supabase (login + nuvem) ou, sem as chaves, em modo local (dados só neste navegador).
 
-type Aba = 'inicio' | 'solicitacoes' | 'orcamentos' | 'clientes'
+type Aba = 'inicio' | 'solicitacoes' | 'orcamentos' | 'obras' | 'clientes'
 type Tela = { tipo: 'lista' } | { tipo: 'editor'; chave: number; inicial: Orcamento; existente: boolean; importado?: Importado }
 type Aviso = { ok: boolean; texto: string } | null
 
@@ -47,6 +48,7 @@ const NOME_ABA: Record<Aba, string> = {
   inicio: 'Início',
   solicitacoes: 'Solicitações',
   orcamentos: 'Orçamentos',
+  obras: 'Obras',
   clientes: 'Clientes',
 }
 
@@ -297,7 +299,7 @@ function Telas({ onSair }: { onSair?: () => void }) {
           </p>
           <AcoesConta onSair={onSair} className="lg:hidden" />
         </div>
-        <nav aria-label="Seções do painel" className="grid grid-cols-2 gap-1 px-3 pb-3 sm:grid-cols-4 lg:flex lg:flex-col lg:px-3 lg:pb-0">
+        <nav aria-label="Seções do painel" className="grid grid-cols-2 gap-1 px-3 pb-3 sm:grid-cols-5 lg:flex lg:flex-col lg:px-3 lg:pb-0">
           {(Object.keys(NOME_ABA) as Aba[]).map((a) => (
             <button
               key={a}
@@ -356,6 +358,8 @@ function Telas({ onSair }: { onSair?: () => void }) {
               onWhats={whats}
             />
           )}
+
+          {aba === 'obras' && <Obras clientes={clientes} onErro={falha} />}
 
           {aba === 'clientes' && <Clientes clientes={clientes} orcamentos={lista ?? []} onAbrir={abrirExistente} onMudou={recarregar} onErro={falha} onNovoOrcamento={(c) => novo({ cliente: c })} />}
         </div>
