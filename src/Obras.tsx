@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Rotulo, brl, btnBorda, campo, dataBR } from './PainelAbas.tsx'
 import { CampoValor } from './CampoValor.tsx'
 import { hoje, type Cliente } from './orcamentos.ts'
@@ -42,6 +42,7 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
   const [abertaId, setAbertaId] = useState<string | null>(null)
   const [editando, setEditando] = useState<{ id?: string; form: ObraForm } | null>(null)
   const [busca, setBusca] = useState('')
+  const [excluindo, setExcluindo] = useState(false) // janela de confirmação aberta
 
   const recarregar = useCallback(async () => {
     try {
@@ -64,15 +65,12 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
   }
 
   const excluir = async (o: Obra) => {
-    const n = o.diarias.length + o.recebimentos.length + o.materiais.length
-    if (!confirm(`Excluir a obra ${o.nome}?${n ? ` Os ${n} lançamento(s) dela (recebimentos, diárias e material) também serão apagados.` : ''} Isso não pode ser desfeito.`)) return
-    try {
-      await excluirObra(o.id)
-      setAbertaId(null)
-      await recarregar()
-    } catch (e) {
-      onErro(e)
-    }
+    await excluirObra(o.id)
+    setExcluindo(false)
+    setAbertaId(null)
+    setEditando(null)
+    window.scrollTo(0, 0)
+    await recarregar()
   }
 
   const formulario = editando && (
@@ -118,8 +116,8 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
                 >
                   Editar obra
                 </button>
-                <button type="button" onClick={() => excluir(aberta)} className={btnExcluir}>
-                  Excluir
+                <button type="button" onClick={() => setExcluindo(true)} className={btnExcluir}>
+                  Excluir obra
                 </button>
               </div>
             </div>
@@ -135,6 +133,7 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
                 </div>
               ))}
             </dl>
+            {excluindo && <ConfirmarExclusao obra={aberta} onExcluir={() => excluir(aberta)} onFechar={() => setExcluindo(false)} />}
             <Saldo obra={aberta} />
             <Lancamentos key={`r-${aberta.id}`} tipo="recebimentos" obra={aberta} onMudou={recarregar} onErro={onErro} />
             <Diarias key={aberta.id} obra={aberta} nomes={nomes} onMudou={recarregar} onErro={onErro} />
@@ -260,6 +259,75 @@ function Saldo({ obra }: { obra: Obra }) {
           : `${usado.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do valor já foi gasto com diárias e material.`}
       </p>
     </section>
+  )
+}
+
+// ---------------------------------------------------------------
+// Excluir a obra: só libera depois de digitar o nome dela
+// ---------------------------------------------------------------
+// Maiúsculas, acentos e espaços a mais não impedem (o teclado do celular muda isso sozinho).
+const mesmoNome = (a: string, b: string) => {
+  const limpo = (t: string) => semAcento(t).trim().replace(/\s+/g, ' ')
+  return limpo(a) === limpo(b)
+}
+
+function ConfirmarExclusao({ obra, onExcluir, onFechar }: { obra: Obra; onExcluir: () => Promise<void>; onFechar: () => void }) {
+  const janela = useRef<HTMLDialogElement>(null)
+  const [texto, setTexto] = useState('')
+  const [apagando, setApagando] = useState(false)
+  const [erro, setErro] = useState('')
+  useEffect(() => janela.current?.showModal(), [])
+
+  const confere = mesmoNome(texto, obra.nome)
+  const itens = [
+    [obra.recebimentos.length, 'recebimento(s)'],
+    [obra.diarias.length, 'lançamento(s) de diária'],
+    [obra.materiais.length, 'lançamento(s) de material'],
+  ].filter(([n]) => n)
+
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!confere || apagando) return
+    setApagando(true)
+    setErro('')
+    try {
+      await onExcluir()
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Algo deu errado.')
+      setApagando(false)
+    }
+  }
+
+  return (
+    <dialog ref={janela} onClose={onFechar} aria-labelledby="titulo-excluir" className="m-auto w-[calc(100%-2.5rem)] max-w-md rounded-[16px] border border-error/50 bg-surface p-5 text-text-primary backdrop:bg-black/70">
+      <form onSubmit={enviar}>
+        <h2 id="titulo-excluir" className="text-lg font-semibold">
+          Deseja realmente excluir esta obra?
+        </h2>
+        <p className="mt-3 text-sm text-text-secondary">Você estará excluindo:</p>
+        <p className="mt-1 break-words font-heading text-xl font-semibold text-error">{obra.nome}</p>
+        <p className="mt-3 text-sm text-text-secondary">
+          {itens.length > 0 && `Também serão apagados: ${itens.map((i) => i.join(' ')).join(', ')}. `}
+          Isso não pode ser desfeito.
+        </p>
+        <Rotulo label="Digite o nome da obra para confirmar" className="mt-4">
+          <input autoFocus autoComplete="off" className={campo} value={texto} onChange={(e) => setTexto(e.target.value)} />
+        </Rotulo>
+        {erro && (
+          <p role="alert" className="mt-3 text-sm text-error">
+            {erro}
+          </p>
+        )}
+        <div className="mt-5 flex flex-wrap gap-3">
+          <button type="submit" disabled={!confere || apagando} className="rounded-[8px] bg-error px-4 py-2.5 font-semibold text-background disabled:cursor-not-allowed disabled:opacity-40">
+            {apagando ? 'Excluindo…' : 'Confirmar exclusão'}
+          </button>
+          <button type="button" onClick={() => janela.current?.close()} className={`${btnBorda} px-4`}>
+            Cancelar
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 
