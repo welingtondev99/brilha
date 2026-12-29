@@ -1,7 +1,7 @@
 import { supabase } from './supabase.ts'
 
-// Obras em andamento: valor fechado com o cliente, o que já foi recebido e as diárias pagas.
-// Falta receber = valor fechado - recebimentos. Sobra = valor fechado - diárias.
+// Obras em andamento: valor fechado com o cliente, o que já foi recebido, as diárias e o material.
+// Falta receber = valor fechado - recebimentos. Sobra = valor fechado - diárias - material.
 // Como no resto do painel: Supabase na nuvem ou, sem as chaves, só neste navegador.
 
 export type Diaria = {
@@ -16,9 +16,10 @@ export type Diaria = {
 }
 export type DiariaForm = Omit<Diaria, 'id' | 'obraId'>
 
-// Dinheiro que entrou da obra ("recebi X")
-export type Recebimento = { id: string; obraId: string; data: string; valor: number; observacao: string }
-export type RecebimentoForm = Omit<Recebimento, 'id' | 'obraId'>
+// Recebimento ("recebi X") ou material comprado. No material, "observacao" diz o que foi comprado.
+export type Lancamento = { id: string; obraId: string; data: string; valor: number; observacao: string }
+export type LancamentoForm = Omit<Lancamento, 'id' | 'obraId'>
+export type TipoLancamento = 'recebimentos' | 'materiais'
 
 export type Obra = {
   id: string
@@ -28,20 +29,24 @@ export type Obra = {
   dono: string
   valor: number
   diarias: Diaria[]
-  recebimentos: Recebimento[]
+  recebimentos: Lancamento[]
+  materiais: Lancamento[]
 }
-export type ObraForm = Omit<Obra, 'id' | 'diarias' | 'recebimentos'>
+export type ObraForm = Omit<Obra, 'id' | 'diarias' | TipoLancamento>
 
 const centavos = (n: number) => Math.round(n * 100) / 100
 export const totalDiaria = (d: Pick<Diaria, 'quantidade' | 'valor'>) => centavos(d.quantidade * d.valor)
-export const gastoObra = (o: Obra) => centavos(o.diarias.reduce((s, d) => s + totalDiaria(d), 0))
+const soma = (l: Lancamento[]) => centavos(l.reduce((s, r) => s + r.valor, 0))
+export const gastoDiarias = (o: Obra) => centavos(o.diarias.reduce((s, d) => s + totalDiaria(d), 0))
+export const gastoMaterial = (o: Obra) => soma(o.materiais)
+export const gastoObra = (o: Obra) => centavos(gastoDiarias(o) + gastoMaterial(o))
 export const sobraObra = (o: Obra) => centavos(o.valor - gastoObra(o))
-export const recebidoObra = (o: Obra) => centavos(o.recebimentos.reduce((s, r) => s + r.valor, 0))
+export const recebidoObra = (o: Obra) => soma(o.recebimentos)
 export const faltaReceber = (o: Obra) => centavos(o.valor - recebidoObra(o))
 
-type ObraSalva = Omit<Obra, 'diarias' | 'recebimentos'>
-type LinhaRecebimento = { id: string; obra_id: string; data: string; valor: number | string; observacao: string }
-const recebimentoDe = (l: LinhaRecebimento): Recebimento => ({ id: l.id, obraId: l.obra_id, data: l.data, valor: Number(l.valor), observacao: l.observacao })
+type ObraSalva = Omit<Obra, 'diarias' | TipoLancamento>
+type LinhaLancamento = { id: string; obra_id: string; data: string; valor: number | string; observacao: string }
+const lancamentoDe = (l: LinhaLancamento): Lancamento => ({ id: l.id, obraId: l.obra_id, data: l.data, valor: Number(l.valor), observacao: l.observacao })
 type LinhaDiaria = { id: string; obra_id: string; data: string; trabalhador: string; quantidade: number | string; valor: number | string; observacao: string }
 
 const diariaDe = (l: LinhaDiaria): Diaria => ({
@@ -56,9 +61,9 @@ const diariaDe = (l: LinhaDiaria): Diaria => ({
 
 // ---------------- modo local ----------------
 const KEY = 'brilha-painel-obras'
-type Local = { obras: ObraSalva[]; diarias: Diaria[]; recebimentos: Recebimento[] }
+type Local = { obras: ObraSalva[]; diarias: Diaria[]; recebimentos: Lancamento[]; materiais: Lancamento[] }
 function lerLocal(): Local {
-  const vazio: Local = { obras: [], diarias: [], recebimentos: [] }
+  const vazio: Local = { obras: [], diarias: [], recebimentos: [], materiais: [] }
   try {
     return { ...vazio, ...JSON.parse(localStorage.getItem(KEY) ?? 'null') }
   } catch {
@@ -69,7 +74,7 @@ const gravarLocal = (d: Local) => localStorage.setItem(KEY, JSON.stringify(d))
 
 // O Supabase devolve no máximo 1000 linhas por vez. Busca todas as páginas,
 // senão o saldo das obras sairia errado quando houvesse muitos lançamentos.
-async function todas<L>(tabela: 'obra_diarias' | 'obra_recebimentos', colunas: string): Promise<L[]> {
+async function todas<L>(tabela: 'obra_diarias' | 'obra_recebimentos' | 'obra_materiais', colunas: string): Promise<L[]> {
   const PAGINA = 1000
   const tudo: L[] = []
   for (;;) {
@@ -87,27 +92,33 @@ async function todas<L>(tabela: 'obra_diarias' | 'obra_recebimentos', colunas: s
 export async function listarObras(): Promise<Obra[]> {
   let obras: ObraSalva[]
   let diarias: Diaria[]
-  let recebimentos: Recebimento[]
+  let recebimentos: Lancamento[]
+  let materiais: Lancamento[]
   if (!supabase) {
     const d = lerLocal()
     obras = d.obras.slice().reverse()
     diarias = d.diarias
     recebimentos = d.recebimentos
+    materiais = d.materiais
   } else {
-    const [o, d, r] = await Promise.all([
+    const [o, d, r, m] = await Promise.all([
       supabase.from('obras').select('id, nome, endereco, responsavel, dono, valor').order('criado_em', { ascending: false }),
       todas<LinhaDiaria>('obra_diarias', 'id, obra_id, data, trabalhador, quantidade, valor, observacao'),
-      todas<LinhaRecebimento>('obra_recebimentos', 'id, obra_id, data, valor, observacao'),
+      todas<LinhaLancamento>('obra_recebimentos', 'id, obra_id, data, valor, observacao'),
+      todas<LinhaLancamento>('obra_materiais', 'id, obra_id, data, valor, observacao'),
     ])
     if (o.error) throw new Error('Não foi possível carregar as obras.')
     obras = o.data.map((l) => ({ ...l, valor: Number(l.valor) }))
     diarias = d.map(diariaDe)
-    recebimentos = r.map(recebimentoDe)
+    recebimentos = r.map(lancamentoDe)
+    materiais = m.map(lancamentoDe)
   }
+  const daObra = (l: Lancamento[], id: string) => l.filter((r) => r.obraId === id).sort((a, b) => b.data.localeCompare(a.data))
   return obras.map((o) => ({
     ...o,
     diarias: diarias.filter((d) => d.obraId === o.id).sort((a, b) => b.data.localeCompare(a.data) || a.trabalhador.localeCompare(b.trabalhador, 'pt-BR')),
-    recebimentos: recebimentos.filter((r) => r.obraId === o.id).sort((a, b) => b.data.localeCompare(a.data)),
+    recebimentos: daObra(recebimentos, o.id),
+    materiais: daObra(materiais, o.id),
   }))
 }
 
@@ -138,7 +149,7 @@ export async function salvarObra(f: ObraForm, id?: string): Promise<string> {
 export async function excluirObra(id: string): Promise<void> {
   if (!supabase) {
     const d = lerLocal()
-    gravarLocal({ obras: d.obras.filter((o) => o.id !== id), diarias: d.diarias.filter((x) => x.obraId !== id), recebimentos: d.recebimentos.filter((x) => x.obraId !== id) })
+    gravarLocal({ obras: d.obras.filter((o) => o.id !== id), diarias: d.diarias.filter((x) => x.obraId !== id), recebimentos: d.recebimentos.filter((x) => x.obraId !== id), materiais: d.materiais.filter((x) => x.obraId !== id) })
     return
   }
   const { error } = await supabase.from('obras').delete().eq('id', id)
@@ -176,27 +187,29 @@ export async function excluirDiaria(id: string): Promise<void> {
   if (error) throw new Error('Não foi possível excluir a diária.')
 }
 
-export async function salvarRecebimento(obraId: string, f: RecebimentoForm, id?: string): Promise<void> {
+const TABELA = { recebimentos: 'obra_recebimentos', materiais: 'obra_materiais' } as const
+
+export async function salvarLancamento(tipo: TipoLancamento, obraId: string, f: LancamentoForm, id?: string): Promise<void> {
   const dados = { data: f.data, valor: centavos(f.valor), observacao: f.observacao.trim() }
   if (!supabase) {
     const d = lerLocal()
-    if (id) d.recebimentos = d.recebimentos.map((x) => (x.id === id ? { ...x, ...dados } : x))
-    else d.recebimentos.push({ id: crypto.randomUUID(), obraId, ...dados })
+    if (id) d[tipo] = d[tipo].map((x) => (x.id === id ? { ...x, ...dados } : x))
+    else d[tipo].push({ id: crypto.randomUUID(), obraId, ...dados })
     gravarLocal(d)
     return
   }
   const { error } = id
-    ? await supabase.from('obra_recebimentos').update(dados).eq('id', id).select('id').single()
-    : await supabase.from('obra_recebimentos').insert({ obra_id: obraId, ...dados })
-  if (error) throw new Error('Não foi possível salvar o recebimento. Tente de novo.')
+    ? await supabase.from(TABELA[tipo]).update(dados).eq('id', id).select('id').single()
+    : await supabase.from(TABELA[tipo]).insert({ obra_id: obraId, ...dados })
+  if (error) throw new Error('Não foi possível salvar o lançamento. Tente de novo.')
 }
 
-export async function excluirRecebimento(id: string): Promise<void> {
+export async function excluirLancamento(tipo: TipoLancamento, id: string): Promise<void> {
   if (!supabase) {
     const d = lerLocal()
-    gravarLocal({ ...d, recebimentos: d.recebimentos.filter((x) => x.id !== id) })
+    gravarLocal({ ...d, [tipo]: d[tipo].filter((x) => x.id !== id) })
     return
   }
-  const { error } = await supabase.from('obra_recebimentos').delete().eq('id', id)
-  if (error) throw new Error('Não foi possível excluir o recebimento.')
+  const { error } = await supabase.from(TABELA[tipo]).delete().eq('id', id)
+  if (error) throw new Error('Não foi possível excluir o lançamento.')
 }

@@ -5,25 +5,28 @@ import { hoje, type Cliente } from './orcamentos.ts'
 import {
   excluirDiaria,
   excluirObra,
-  excluirRecebimento,
+  excluirLancamento,
   faltaReceber,
+  gastoDiarias,
+  gastoMaterial,
   gastoObra,
   listarObras,
   recebidoObra,
   salvarDiaria,
   salvarObra,
-  salvarRecebimento,
+  salvarLancamento,
   sobraObra,
   totalDiaria,
   type Diaria,
   type DiariaForm,
   type Obra,
   type ObraForm,
-  type Recebimento,
-  type RecebimentoForm,
+  type Lancamento,
+  type LancamentoForm,
+  type TipoLancamento,
 } from './obras.ts'
 
-// Aba Obras: cadastro, recebimentos, diárias e quanto ainda sobra do valor fechado.
+// Aba Obras: cadastro, recebimentos, diárias, material e quanto ainda sobra do valor fechado.
 
 const btnPrimario = 'rounded-[8px] bg-primary px-4 py-2.5 font-semibold text-background hover:bg-primary-hover disabled:opacity-50'
 const btnExcluir = 'rounded-[8px] border border-border px-3 py-1.5 text-sm text-text-secondary hover:border-error hover:text-error'
@@ -61,8 +64,8 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
   }
 
   const excluir = async (o: Obra) => {
-    const n = o.diarias.length + o.recebimentos.length
-    if (!confirm(`Excluir a obra ${o.nome}?${n ? ` Os ${n} lançamento(s) dela (diárias e recebimentos) também serão apagados.` : ''} Isso não pode ser desfeito.`)) return
+    const n = o.diarias.length + o.recebimentos.length + o.materiais.length
+    if (!confirm(`Excluir a obra ${o.nome}?${n ? ` Os ${n} lançamento(s) dela (recebimentos, diárias e material) também serão apagados.` : ''} Isso não pode ser desfeito.`)) return
     try {
       await excluirObra(o.id)
       setAbertaId(null)
@@ -133,8 +136,9 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
               ))}
             </dl>
             <Saldo obra={aberta} />
-            <Recebimentos key={`r-${aberta.id}`} obra={aberta} onMudou={recarregar} onErro={onErro} />
+            <Lancamentos key={`r-${aberta.id}`} tipo="recebimentos" obra={aberta} onMudou={recarregar} onErro={onErro} />
             <Diarias key={aberta.id} obra={aberta} nomes={nomes} onMudou={recarregar} onErro={onErro} />
+            <Lancamentos key={`m-${aberta.id}`} tipo="materiais" obra={aberta} onMudou={recarregar} onErro={onErro} />
           </>
         )}
       </>
@@ -149,7 +153,7 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Obras</h1>
-          <p className="mt-1 text-sm text-text-secondary">Lance o que recebeu e as diárias, e veja quanto sobra do valor fechado.</p>
+          <p className="mt-1 text-sm text-text-secondary">Lance o que recebeu, as diárias e o material, e veja quanto sobra do valor fechado.</p>
         </div>
         <button type="button" onClick={() => setEditando({ form: OBRA_VAZIA })} className={btnPrimario}>
           + Nova obra
@@ -193,7 +197,7 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
 }
 
 // ---------------------------------------------------------------
-// Valor fechado, recebido, gasto em diárias e sobra
+// Valor fechado, recebido, gastos (diárias e material) e sobra
 // ---------------------------------------------------------------
 function Valores({ obra, grande = false }: { obra: Obra; grande?: boolean }) {
   const gasto = gastoObra(obra)
@@ -223,7 +227,11 @@ function Valores({ obra, grande = false }: { obra: Obra; grande?: boolean }) {
         )}
         <span className="block">
           <span className="block text-xs text-text-secondary">Gasto em diárias</span>
-          <span className={`block font-heading font-semibold ${num}`}>{brl(gasto)}</span>
+          <span className={`block font-heading font-semibold ${num}`}>{brl(gastoDiarias(obra))}</span>
+        </span>
+        <span className="block">
+          <span className="block text-xs text-text-secondary">Gasto em material</span>
+          <span className={`block font-heading font-semibold ${num}`}>{brl(gastoMaterial(obra))}</span>
         </span>
         {!semValor && (
           <span className="block">
@@ -249,7 +257,7 @@ function Saldo({ obra }: { obra: Obra }) {
       <p className="mt-2 text-sm text-text-secondary">
         {usado === null
           ? 'Toque em “Editar obra” e informe o valor fechado para ver quanto sobra.'
-          : `${usado.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do valor já foi para diárias. Material e outros gastos não entram nesta conta.`}
+          : `${usado.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do valor já foi gasto com diárias e material.`}
       </p>
     </section>
   )
@@ -471,35 +479,44 @@ function Diarias({ obra, nomes, onMudou, onErro }: { obra: Obra; nomes: string[]
 }
 
 // ---------------------------------------------------------------
-// Recebimentos da obra ("recebi X")
+// Lançamentos simples: recebimentos ("recebi X") e material comprado
 // ---------------------------------------------------------------
-const recebimentoVazio = (): RecebimentoForm => ({ data: hoje(), valor: 0, observacao: '' })
+const TEXTOS = {
+  recebimentos: { titulo: 'Recebimentos', um: 'recebimento', valor: 'Recebi (R$)', obs: 'Observação', exemplo: 'Ex.: entrada, 2ª parcela', vazio: 'Nenhum recebimento lançado ainda.', sinal: '+', cor: 'text-success' },
+  materiais: { titulo: 'Material', um: 'material', valor: 'Valor (R$)', obs: 'O que comprou', exemplo: 'Ex.: cabos e disjuntores', vazio: 'Nenhum material lançado ainda.', sinal: '−', cor: 'text-primary' },
+} as const
 
-function Recebimentos({ obra, onMudou, onErro }: { obra: Obra; onMudou: () => Promise<void>; onErro: (e: unknown) => void }) {
-  const [f, setF] = useState<RecebimentoForm>(recebimentoVazio)
+const lancamentoVazio = (): LancamentoForm => ({ data: hoje(), valor: 0, observacao: '' })
+
+function Lancamentos({ tipo, obra, onMudou, onErro }: { tipo: TipoLancamento; obra: Obra; onMudou: () => Promise<void>; onErro: (e: unknown) => void }) {
+  const t = TEXTOS[tipo]
+  const idForm = `form-${tipo}`
+  const lista = obra[tipo]
+  const [f, setF] = useState<LancamentoForm>(lancamentoVazio)
   const [id, setId] = useState<string | undefined>()
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState('')
   const [feito, setFeito] = useState('')
-  const set = <K extends keyof RecebimentoForm>(k: K, v: RecebimentoForm[K]) => {
+  const set = <K extends keyof LancamentoForm>(k: K, v: LancamentoForm[K]) => {
     setF((s) => ({ ...s, [k]: v }))
     setFeito('')
   }
   const limpar = () => {
     setId(undefined)
     setErro('')
-    setF(recebimentoVazio())
+    setF(lancamentoVazio())
   }
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault()
-    if (!(f.valor > 0)) return setErro('Informe o valor recebido.')
+    if (!(f.valor > 0)) return setErro('Informe o valor.')
     if (!f.data) return setErro('Informe a data.')
+    if (tipo === 'materiais' && !f.observacao.trim()) return setErro('Informe o que comprou.')
     setSalvando(true)
     setErro('')
     try {
-      await salvarRecebimento(obra.id, f, id)
-      setFeito(id ? 'Recebimento atualizado.' : `Recebimento de ${brl(f.valor)} lançado.`)
+      await salvarLancamento(tipo, obra.id, f, id)
+      setFeito(id ? 'Lançamento atualizado.' : `Lançado: ${brl(f.valor)}.`)
       limpar()
       await onMudou()
     } catch (err) {
@@ -509,18 +526,18 @@ function Recebimentos({ obra, onMudou, onErro }: { obra: Obra; onMudou: () => Pr
     }
   }
 
-  const editar = (r: Recebimento) => {
+  const editar = (r: Lancamento) => {
     setId(r.id)
     setErro('')
     setFeito('')
     setF({ data: r.data, valor: r.valor, observacao: r.observacao })
-    document.getElementById('form-recebimento')?.scrollIntoView({ block: 'center' })
+    document.getElementById(idForm)?.scrollIntoView({ block: 'center' })
   }
 
-  const excluir = async (r: Recebimento) => {
-    if (!confirm(`Excluir o recebimento de ${brl(r.valor)} do dia ${dataBR(r.data)}? Isso não pode ser desfeito.`)) return
+  const excluir = async (r: Lancamento) => {
+    if (!confirm(`Excluir este ${t.um} de ${brl(r.valor)} do dia ${dataBR(r.data)}? Isso não pode ser desfeito.`)) return
     try {
-      await excluirRecebimento(r.id)
+      await excluirLancamento(tipo, r.id)
       if (id === r.id) limpar()
       setFeito('')
       await onMudou()
@@ -531,18 +548,18 @@ function Recebimentos({ obra, onMudou, onErro }: { obra: Obra; onMudou: () => Pr
 
   return (
     <section className="mt-8">
-      <h2 className="text-lg font-semibold">Recebimentos</h2>
-      <form id="form-recebimento" onSubmit={enviar} noValidate className="mt-3 rounded-[16px] border border-border bg-surface p-5">
-        <h3 className="font-semibold">{id ? 'Editar recebimento' : 'Lançar recebimento'}</h3>
+      <h2 className="text-lg font-semibold">{t.titulo}</h2>
+      <form id={idForm} onSubmit={enviar} noValidate className="mt-3 rounded-[16px] border border-border bg-surface p-5">
+        <h3 className="font-semibold">{id ? 'Editar' : 'Lançar'} {t.um}</h3>
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Rotulo label="Recebi (R$)" obrigatorio>
+          <Rotulo label={t.valor} obrigatorio>
             <CampoValor className={campo} valor={f.valor} onValor={(v) => set('valor', v)} />
           </Rotulo>
           <Rotulo label="Data" obrigatorio>
             <input type="date" className={campo} value={f.data} onChange={(e) => set('data', e.target.value)} />
           </Rotulo>
-          <Rotulo label="Observação" className="col-span-2">
-            <input maxLength={300} placeholder="Ex.: entrada, 2ª parcela" className={campo} value={f.observacao} onChange={(e) => set('observacao', e.target.value)} />
+          <Rotulo label={t.obs} obrigatorio={tipo === 'materiais'} className="col-span-2">
+            <input maxLength={300} placeholder={t.exemplo} className={campo} value={f.observacao} onChange={(e) => set('observacao', e.target.value)} />
           </Rotulo>
         </div>
         {erro && (
@@ -557,7 +574,7 @@ function Recebimentos({ obra, onMudou, onErro }: { obra: Obra; onMudou: () => Pr
         )}
         <div className="mt-4 flex gap-3">
           <button type="submit" disabled={salvando} className={btnPrimario}>
-            {salvando ? 'Salvando…' : id ? 'Salvar recebimento' : '+ Lançar recebimento'}
+            {salvando ? 'Salvando…' : `${id ? 'Salvar' : '+ Lançar'} ${t.um}`}
           </button>
           {id && (
             <button type="button" onClick={limpar} className={`${btnBorda} px-4`}>
@@ -567,19 +584,19 @@ function Recebimentos({ obra, onMudou, onErro }: { obra: Obra; onMudou: () => Pr
         </div>
       </form>
 
-      {obra.recebimentos.length === 0 && <p className="mt-5 text-sm text-text-secondary">Nenhum recebimento lançado ainda.</p>}
+      {lista.length === 0 && <p className="mt-5 text-sm text-text-secondary">{t.vazio}</p>}
       <ul className="mt-3 space-y-2">
-        {obra.recebimentos.map((r) => (
+        {lista.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-border bg-surface px-4 py-3">
             <div className="min-w-0">
-              <p className="font-heading font-semibold text-success">+ {brl(r.valor)}</p>
+              <p className={`font-heading font-semibold ${t.cor}`}>{t.sinal} {brl(r.valor)}</p>
               <p className="break-words text-sm text-text-secondary">{[dataBR(r.data), r.observacao].filter(Boolean).join(' · ')}</p>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={() => editar(r)} aria-label={`Editar recebimento de ${brl(r.valor)}, ${dataBR(r.data)}`} className={btnBorda}>
+              <button type="button" onClick={() => editar(r)} aria-label={`Editar ${t.um} de ${brl(r.valor)}, ${dataBR(r.data)}`} className={btnBorda}>
                 Editar
               </button>
-              <button type="button" onClick={() => excluir(r)} aria-label={`Excluir recebimento de ${brl(r.valor)}, ${dataBR(r.data)}`} className={btnExcluir}>
+              <button type="button" onClick={() => excluir(r)} aria-label={`Excluir ${t.um} de ${brl(r.valor)}, ${dataBR(r.data)}`} className={btnExcluir}>
                 Excluir
               </button>
             </div>

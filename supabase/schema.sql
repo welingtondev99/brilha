@@ -383,8 +383,8 @@ begin
 end;
 $$;
 
--- ---------- Obras, diárias e recebimentos ----------
--- Obra: valor fechado com o cliente. As diárias descontam dele e os recebimentos
+-- ---------- Obras, diárias, recebimentos e material ----------
+-- Obra: valor fechado com o cliente. As diárias e o material descontam dele e os recebimentos
 -- mostram quanto já entrou (as contas são feitas na tela).
 create table if not exists public.obras (
   id             uuid primary key default gen_random_uuid(),
@@ -454,3 +454,24 @@ create policy "obra_recebimentos: dono" on public.obra_recebimentos
 
 revoke all on public.obras, public.obra_diarias, public.obra_recebimentos from anon, authenticated;
 grant select, insert, update, delete on public.obras, public.obra_diarias, public.obra_recebimentos to authenticated;
+
+-- Material comprado para a obra ("observacao" = o que foi comprado)
+create table if not exists public.obra_materiais (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  obra_id      uuid not null,
+  data         date not null default current_date,
+  valor        numeric(12, 2) not null check (valor > 0),
+  observacao   text not null check (length(trim(observacao)) > 0 and length(observacao) <= 300),
+  criado_em    timestamptz not null default now(),
+  foreign key (obra_id, user_id) references public.obras (id, user_id) on delete cascade
+);
+create index if not exists obra_materiais_obra_idx on public.obra_materiais (obra_id, user_id);
+create index if not exists obra_materiais_user_idx on public.obra_materiais (user_id);
+alter table public.obra_materiais enable row level security;
+drop policy if exists "obra_materiais: dono" on public.obra_materiais;
+create policy "obra_materiais: dono" on public.obra_materiais
+  for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+revoke all on public.obra_materiais from anon, authenticated;
+grant select, insert, update, delete on public.obra_materiais to authenticated;
