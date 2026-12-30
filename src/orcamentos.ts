@@ -13,13 +13,18 @@ export type Empresa = {
   responsavel: string
 }
 
-export type Status = 'analise' | 'aprovado' | 'recusado'
+export type Status = 'analise' | 'aprovado' | 'concluido' | 'recusado'
 
 export const STATUS_NOME: Record<Status, string> = {
   analise: 'Em análise',
   aprovado: 'Aprovado',
+  concluido: 'Concluído',
   recusado: 'Recusado',
 }
+
+// Situações que podem ser escolhidas: só um orçamento aprovado pode ser concluído.
+export const opcoesStatus = (atual: Status) =>
+  (Object.keys(STATUS_NOME) as Status[]).filter((s) => s !== 'concluido' || atual === 'aprovado' || atual === 'concluido')
 
 export type Evento = { id: string; status: Status; em: string }
 

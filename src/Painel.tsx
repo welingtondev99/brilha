@@ -204,6 +204,8 @@ function Telas({ onSair }: { onSair?: () => void }) {
     try {
       await mudarStatus(r.id, status)
       await recarregar()
+      if (status === 'concluido') ok(`Orçamento nº ${String(r.numero).padStart(4, '0')} concluído.`)
+      else setAviso(null)
     } catch (e) {
       falha(e)
     }
@@ -393,6 +395,7 @@ function Inicio(p: {
     { nome: 'Solicitações novas', valor: String(novas.length), sub: 'chegaram pelo site', aba: 'solicitacoes' as Aba, cor: novas.length ? 'text-primary' : '' },
     { nome: 'Em análise', valor: String(por('analise').length), sub: brl(soma(por('analise'))), aba: 'orcamentos' as Aba, cor: 'text-warning' },
     { nome: 'Aprovados', valor: String(por('aprovado').length), sub: brl(soma(por('aprovado'))), aba: 'orcamentos' as Aba, cor: 'text-success' },
+    { nome: 'Concluídos', valor: String(por('concluido').length), sub: brl(soma(por('concluido'))), aba: 'orcamentos' as Aba, cor: 'text-technology' },
     { nome: 'Recusados', valor: String(por('recusado').length), sub: brl(soma(por('recusado'))), aba: 'orcamentos' as Aba, cor: 'text-error' },
   ]
 

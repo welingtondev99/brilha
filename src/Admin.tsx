@@ -4,6 +4,7 @@ import {
   IMPOSTO_PADRAO,
   OBSERVACAO_PADRAO,
   STATUS_NOME,
+  opcoesStatus,
   calcularTotal,
   subtotalItens,
   valorImposto,
@@ -89,7 +90,7 @@ export default function Editor({ inicial, existente = false, importado, empresa,
   const set = <K extends keyof Orcamento>(k: K, v: Orcamento[K]) => setO((p) => ({ ...p, [k]: v }))
 
   // Devolve o orçamento como ficou salvo (com o número final), ou null se não salvou.
-  const salvar = async (): Promise<Orcamento | null> => {
+  const salvar = async (o: Orcamento): Promise<Orcamento | null> => {
     if (!onSalvar) return o
     setSalvando(true)
     setAviso(null)
@@ -120,7 +121,7 @@ export default function Editor({ inicial, existente = false, importado, empresa,
   const baixar = async (tipo: TipoPdf) => {
     setGerando(true)
     try {
-      const salvo = await salvar()
+      const salvo = await salvar(o)
       await baixarPdf(salvo ?? o, empresa, tipo)
       avisoSalvo(salvo, tipo === 'cliente' ? 'PDF do cliente baixado.' : 'PDF da contabilidade baixado.')
       onBaixou?.(salvo ?? o)
@@ -132,7 +133,7 @@ export default function Editor({ inicial, existente = false, importado, empresa,
   const whats = async () => {
     setGerando(true)
     try {
-      const salvo = await salvar()
+      const salvo = await salvar(o)
       avisoSalvo(salvo, 'PDF gerado para o WhatsApp.')
       await envio.enviar(() => prepararEnvioWhats(salvo ?? o, empresa))
     } finally {
@@ -465,7 +466,7 @@ export default function Editor({ inicial, existente = false, importado, empresa,
               <label className="mt-5 block">
                 <span className="mb-1.5 block font-technical text-[11px] uppercase tracking-wider text-text-secondary">Situação</span>
                 <select className={campo} value={o.status} onChange={(e) => set('status', e.target.value as Status)}>
-                  {(Object.keys(STATUS_NOME) as Status[]).map((s) => (
+                  {opcoesStatus(o.status).map((s) => (
                     <option key={s} value={s}>
                       {STATUS_NOME[s]}
                     </option>
@@ -474,10 +475,20 @@ export default function Editor({ inicial, existente = false, importado, empresa,
                 <span className="mt-1 block text-xs text-text-secondary">A mudança vale depois de salvar.</span>
               </label>
             )}
+            {onSalvar && jaSalvo && o.status === 'aprovado' && (
+              <button
+                type="button"
+                onClick={() => salvar({ ...o, status: 'concluido' })}
+                disabled={!o.cliente.trim() || salvando}
+                className="mt-3 w-full rounded-[8px] border border-technology/60 px-4 py-2.5 text-sm font-semibold text-technology hover:bg-technology/10 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                ✓ Concluir orçamento
+              </button>
+            )}
             {onSalvar && (
               <button
                 type="button"
-                onClick={salvar}
+                onClick={() => salvar(o)}
                 disabled={!o.cliente.trim() || salvando}
                 className="mt-3 w-full rounded-[8px] border border-primary px-4 py-2.5 text-sm text-primary hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -497,7 +508,7 @@ export default function Editor({ inicial, existente = false, importado, empresa,
                 <ol className="mt-3 space-y-2 text-sm">
                   {historico.map((h) => (
                     <li key={h.id} className="flex justify-between gap-3">
-                      <span className={h.status === 'aprovado' ? 'text-success' : h.status === 'recusado' ? 'text-error' : 'text-text-primary'}>
+                      <span className={h.status === 'aprovado' ? 'text-success' : h.status === 'concluido' ? 'text-technology' : h.status === 'recusado' ? 'text-error' : 'text-text-primary'}>
                         {STATUS_NOME[h.status]}
                       </span>
                       <span className="text-text-secondary">

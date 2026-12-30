@@ -3,6 +3,7 @@ import { propsCorretor } from './corretor.ts'
 import { BotaoImportar } from './Importar.tsx'
 import {
   STATUS_NOME,
+  opcoesStatus,
   excluirCliente,
   salvarCliente,
   type Cliente,
@@ -23,6 +24,7 @@ export const btnBorda = 'rounded-[8px] border border-border px-3 py-1.5 text-sm 
 const COR_STATUS: Record<Status, string> = {
   analise: 'border-warning/50 text-warning',
   aprovado: 'border-success/50 text-success',
+  concluido: 'border-technology/50 text-technology',
   recusado: 'border-error/50 text-error',
 }
 
@@ -58,12 +60,17 @@ export function Orcamentos(p: {
   const filtrada = todos.filter(
     (r) => (p.filtro === 'todos' || r.status === p.filtro) && (!q || r.cliente.toLowerCase().includes(q) || String(r.numero).includes(q)),
   )
-  const somaAprovados = conta('aprovado').reduce((s, r) => s + r.total, 0)
+  const soma = (s: Status) => conta(s).reduce((t, r) => t + r.total, 0)
+  const somas = [
+    conta('aprovado').length > 0 && { nome: 'Aprovados', valor: soma('aprovado'), cor: 'text-success' },
+    conta('concluido').length > 0 && { nome: 'Concluídos', valor: soma('concluido'), cor: 'text-technology' },
+  ].filter((x) => x !== false)
 
   const chips: { id: Status | 'todos'; nome: string; n: number }[] = [
     { id: 'todos', nome: 'Todos', n: todos.length },
     { id: 'analise', nome: 'Em análise', n: conta('analise').length },
     { id: 'aprovado', nome: 'Aprovados', n: conta('aprovado').length },
+    { id: 'concluido', nome: 'Concluídos', n: conta('concluido').length },
     { id: 'recusado', nome: 'Recusados', n: conta('recusado').length },
   ]
 
@@ -72,11 +79,11 @@ export function Orcamentos(p: {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Orçamentos</h1>
-          {conta('aprovado').length > 0 && (
-            <p className="mt-1 text-sm text-text-secondary">
-              Aprovados somam <span className="text-success">{brl(somaAprovados)}</span>
+          {somas.map((s) => (
+            <p key={s.nome} className="mt-1 text-sm text-text-secondary">
+              {s.nome} somam <span className={s.cor}>{brl(s.valor)}</span>
             </p>
-          )}
+          ))}
         </div>
         <div className="flex flex-wrap gap-3">
           <button type="button" onClick={p.onNovo} className="rounded-[8px] bg-primary px-4 py-2.5 font-semibold text-background hover:bg-primary-hover">
@@ -134,13 +141,22 @@ export function Orcamentos(p: {
                 onChange={(e) => p.onStatus(r, e.target.value as Status)}
                 className={`rounded-full border bg-background px-3 py-1 text-sm ${COR_STATUS[r.status]}`}
               >
-                {(Object.keys(STATUS_NOME) as Status[]).map((s) => (
+                {opcoesStatus(r.status).map((s) => (
                   <option key={s} value={s}>
                     {STATUS_NOME[s]}
                   </option>
                 ))}
               </select>
               <div className="flex flex-wrap gap-2">
+                {r.status === 'aprovado' && (
+                  <button
+                    type="button"
+                    onClick={() => p.onStatus(r, 'concluido')}
+                    className="rounded-[8px] border border-technology/60 px-3 py-1.5 text-sm font-semibold text-technology hover:bg-technology/10"
+                  >
+                    ✓ Concluir
+                  </button>
+                )}
                 <button type="button" onClick={() => p.onAbrir(r.id)} className={btnBorda}>
                   Editar
                 </button>
@@ -304,7 +320,7 @@ export function Clientes(p: {
             </div>
             {(() => {
               const dele = p.orcamentos.filter((r) => r.clienteId === c.id)
-              const aprovado = dele.filter((r) => r.status === 'aprovado').reduce((s, r) => s + r.total, 0)
+              const aprovado = dele.filter((r) => r.status === 'aprovado' || r.status === 'concluido').reduce((s, r) => s + r.total, 0)
               return (
                 <div className="mt-3 border-t border-border pt-3">
                   <button
