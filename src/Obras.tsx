@@ -11,16 +11,19 @@ import {
   gastoMaterial,
   gastoObra,
   listarObras,
+  previstoObra,
   recebidoObra,
   salvarDiaria,
   salvarObra,
   salvarLancamento,
+  salvarPrevisao,
   sobraObra,
   totalDiaria,
   type Diaria,
   type DiariaForm,
   type Obra,
   type ObraForm,
+  type Previsao,
   type Lancamento,
   type LancamentoForm,
   type TipoLancamento,
@@ -135,6 +138,7 @@ export function Obras({ clientes, onErro }: { clientes: Cliente[]; onErro: (e: u
             </dl>
             {excluindo && <ConfirmarExclusao obra={aberta} onExcluir={() => excluir(aberta)} onFechar={() => setExcluindo(false)} />}
             <Saldo obra={aberta} />
+            <PrevisaoGastos key={`p-${aberta.id}`} obra={aberta} onMudou={recarregar} />
             <Lancamentos key={`r-${aberta.id}`} tipo="recebimentos" obra={aberta} onMudou={recarregar} onErro={onErro} />
             <Diarias key={aberta.id} obra={aberta} nomes={nomes} onMudou={recarregar} onErro={onErro} />
             <Lancamentos key={`m-${aberta.id}`} tipo="materiais" obra={aberta} onMudou={recarregar} onErro={onErro} />
@@ -259,6 +263,130 @@ function Saldo({ obra }: { obra: Obra }) {
           : `${usado.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do valor já foi gasto com diárias e material.`}
       </p>
     </section>
+  )
+}
+
+// ---------------------------------------------------------------
+// Previsão de gastos: quanto se espera gastar, ao lado do que já foi gasto
+// ---------------------------------------------------------------
+function PrevisaoGastos({ obra, onMudou }: { obra: Obra; onMudou: () => Promise<void> }) {
+  const [f, setF] = useState<Previsao | null>(null) // null = só mostrando
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState('')
+  const previsto = previstoObra(obra)
+  const sobraPrevista = Math.round((obra.valor - (f ? previstoObra(f) : previsto)) * 100) / 100
+
+  const enviar = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!f) return
+    setSalvando(true)
+    setErro('')
+    try {
+      await salvarPrevisao(obra.id, f)
+      await onMudou()
+      setF(null)
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Algo deu errado.')
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  const frase = obra.valor > 0 && (
+    <p className="mt-4 text-sm text-text-secondary">
+      {sobraPrevista < 0 ? 'A previsão passa do valor fechado em ' : 'Se gastar o previsto, sobra '}
+      <strong className={`font-heading ${sobraPrevista < 0 ? 'text-error' : 'text-success'}`}>{brl(Math.abs(sobraPrevista))}</strong>
+    </p>
+  )
+
+  return (
+    <section className="mt-8">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Previsão de gastos</h2>
+        {!f && previsto > 0 && (
+          <button type="button" onClick={() => setF({ previstoDiarias: obra.previstoDiarias, previstoMaterial: obra.previstoMaterial })} className={btnBorda}>
+            Editar previsão
+          </button>
+        )}
+      </div>
+      <div className="mt-3 rounded-[16px] border border-border bg-surface p-5">
+        {f ? (
+          <form onSubmit={enviar}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Rotulo label="Previsto em diárias (R$)">
+                <CampoValor className={campo} valor={f.previstoDiarias} onValor={(v) => setF((s) => s && { ...s, previstoDiarias: v })} />
+              </Rotulo>
+              <Rotulo label="Previsto em material (R$)">
+                <CampoValor className={campo} valor={f.previstoMaterial} onValor={(v) => setF((s) => s && { ...s, previstoMaterial: v })} />
+              </Rotulo>
+            </div>
+            <p className="mt-4 text-sm text-text-secondary">
+              Total previsto: <span className="text-text-primary">{brl(previstoObra(f))}</span>
+            </p>
+            {frase}
+            {erro && (
+              <p role="alert" className="mt-3 text-sm text-error">
+                {erro}
+              </p>
+            )}
+            <div className="mt-4 flex gap-3">
+              <button type="submit" disabled={salvando} className={btnPrimario}>
+                {salvando ? 'Salvando…' : 'Salvar previsão'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setF(null)
+                  setErro('')
+                }}
+                className={`${btnBorda} px-4`}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : previsto > 0 ? (
+          <>
+            <div className="space-y-5">
+              <LinhaPrevisao titulo="Diárias" previsto={obra.previstoDiarias} gasto={gastoDiarias(obra)} />
+              <LinhaPrevisao titulo="Material" previsto={obra.previstoMaterial} gasto={gastoMaterial(obra)} />
+              <LinhaPrevisao titulo="Total" previsto={previsto} gasto={gastoObra(obra)} />
+            </div>
+            {frase}
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-text-secondary">Informe quanto espera gastar em diárias e em material para comparar com o gasto de verdade.</p>
+            <button type="button" onClick={() => setF({ previstoDiarias: 0, previstoMaterial: 0 })} className={`${btnPrimario} mt-4`}>
+              + Fazer previsão
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function LinhaPrevisao({ titulo, previsto, gasto }: { titulo: string; previsto: number; gasto: number }) {
+  const resta = Math.round((previsto - gasto) * 100) / 100 // sem sobras de ponto flutuante
+  const usado = previsto > 0 ? (gasto / previsto) * 100 : gasto > 0 ? 100 : 0
+  const [cor, barra] = resta < 0 ? ['text-error', 'bg-error'] : usado >= 80 ? ['text-warning', 'bg-warning'] : ['text-success', 'bg-success']
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="font-semibold">{titulo}</h3>
+        <p className={`text-sm font-semibold ${cor}`}>
+          {resta < 0 ? 'Passou ' : 'Ainda pode gastar '}
+          {brl(Math.abs(resta))}
+        </p>
+      </div>
+      <p className="mt-0.5 text-sm text-text-secondary">
+        Gastou <span className="text-text-primary">{brl(gasto)}</span> de <span className="text-text-primary">{brl(previsto)}</span> previstos
+      </p>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-border" aria-hidden="true">
+        <div className={`h-full rounded-full ${barra}`} style={{ width: `${Math.min(100, usado)}%` }} />
+      </div>
+    </div>
   )
 }
 

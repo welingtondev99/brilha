@@ -12,8 +12,8 @@ create table if not exists public.orcamentos (
   numero         integer not null,
   data           date not null default current_date,
   validade_dias  integer not null default 15 check (validade_dias > 0),
-  -- situação do orçamento: em análise (padrão), aprovado ou recusado
-  status         text not null default 'analise' check (status in ('analise', 'aprovado', 'recusado')),
+  -- situação do orçamento: em análise (padrão), aprovado, concluído (serviço terminado) ou recusado
+  status         text not null default 'analise' check (status in ('analise', 'aprovado', 'concluido', 'recusado')),
   cliente        text not null default '',
   contato        text not null default '',
   local_obra     text not null default '',
@@ -60,7 +60,7 @@ create index if not exists clientes_user_nome_idx on public.clientes (user_id, n
 alter table public.clientes add column if not exists cep text not null default '';
 alter table public.orcamentos
   add column if not exists status text not null default 'analise'
-  check (status in ('analise', 'aprovado', 'recusado'));
+  check (status in ('analise', 'aprovado', 'concluido', 'recusado'));
 -- Formato do orçamento: título, descrição dos serviços (texto livre) e valores
 -- resumidos (mão de obra + materiais = total)
 alter table public.orcamentos
@@ -79,9 +79,17 @@ create table if not exists public.orcamento_historico (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null default auth.uid() references auth.users (id) on delete cascade,
   orcamento_id  uuid not null references public.orcamentos (id) on delete cascade,
-  status        text not null check (status in ('analise', 'aprovado', 'recusado')),
+  status        text not null check (status in ('analise', 'aprovado', 'concluido', 'recusado')),
   em            timestamptz not null default now()
 );
+
+-- (para quem já rodou uma versão anterior deste arquivo: libera a situação "concluido")
+alter table public.orcamentos
+  drop constraint if exists orcamentos_status_check,
+  add constraint orcamentos_status_check check (status in ('analise', 'aprovado', 'concluido', 'recusado'));
+alter table public.orcamento_historico
+  drop constraint if exists orcamento_historico_status_check,
+  add constraint orcamento_historico_status_check check (status in ('analise', 'aprovado', 'concluido', 'recusado'));
 
 create index if not exists orcamento_historico_idx on public.orcamento_historico (orcamento_id, em);
 
@@ -399,6 +407,10 @@ create table if not exists public.obras (
   unique (id, user_id)
 );
 create index if not exists obras_user_idx on public.obras (user_id, criado_em desc);
+-- Previsão de gastos: só para comparar com o que foi gasto de verdade, não entra na sobra.
+alter table public.obras
+  add column if not exists previsto_diarias numeric(12, 2) not null default 0 check (previsto_diarias >= 0),
+  add column if not exists previsto_material numeric(12, 2) not null default 0 check (previsto_material >= 0);
 
 create table if not exists public.obra_diarias (
   id           uuid primary key default gen_random_uuid(),

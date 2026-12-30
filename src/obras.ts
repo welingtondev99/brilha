@@ -2,6 +2,7 @@ import { supabase } from './supabase.ts'
 
 // Obras em andamento: valor fechado com o cliente, o que já foi recebido, as diárias e o material.
 // Falta receber = valor fechado - recebimentos. Sobra = valor fechado - diárias - material.
+// A previsão é só para comparar com o gasto real: não entra na sobra.
 // Como no resto do painel: Supabase na nuvem ou, sem as chaves, só neste navegador.
 
 export type Diaria = {
@@ -28,11 +29,14 @@ export type Obra = {
   responsavel: string
   dono: string
   valor: number
+  previstoDiarias: number
+  previstoMaterial: number
   diarias: Diaria[]
   recebimentos: Lancamento[]
   materiais: Lancamento[]
 }
-export type ObraForm = Omit<Obra, 'id' | 'diarias' | TipoLancamento>
+export type Previsao = Pick<Obra, 'previstoDiarias' | 'previstoMaterial'>
+export type ObraForm = Omit<Obra, 'id' | 'diarias' | TipoLancamento | keyof Previsao>
 
 const centavos = (n: number) => Math.round(n * 100) / 100
 export const totalDiaria = (d: Pick<Diaria, 'quantidade' | 'valor'>) => centavos(d.quantidade * d.valor)
@@ -41,6 +45,7 @@ export const gastoDiarias = (o: Obra) => centavos(o.diarias.reduce((s, d) => s +
 export const gastoMaterial = (o: Obra) => soma(o.materiais)
 export const gastoObra = (o: Obra) => centavos(gastoDiarias(o) + gastoMaterial(o))
 export const sobraObra = (o: Obra) => centavos(o.valor - gastoObra(o))
+export const previstoObra = (o: Previsao) => centavos(o.previstoDiarias + o.previstoMaterial)
 export const recebidoObra = (o: Obra) => soma(o.recebimentos)
 export const faltaReceber = (o: Obra) => centavos(o.valor - recebidoObra(o))
 
@@ -96,19 +101,25 @@ export async function listarObras(): Promise<Obra[]> {
   let materiais: Lancamento[]
   if (!supabase) {
     const d = lerLocal()
-    obras = d.obras.slice().reverse()
+    // obras salvas antes da previsão existir não têm esses campos
+    obras = d.obras.map((o) => ({ ...o, previstoDiarias: o.previstoDiarias ?? 0, previstoMaterial: o.previstoMaterial ?? 0 })).reverse()
     diarias = d.diarias
     recebimentos = d.recebimentos
     materiais = d.materiais
   } else {
     const [o, d, r, m] = await Promise.all([
-      supabase.from('obras').select('id, nome, endereco, responsavel, dono, valor').order('criado_em', { ascending: false }),
+      supabase.from('obras').select('id, nome, endereco, responsavel, dono, valor, previsto_diarias, previsto_material').order('criado_em', { ascending: false }),
       todas<LinhaDiaria>('obra_diarias', 'id, obra_id, data, trabalhador, quantidade, valor, observacao'),
       todas<LinhaLancamento>('obra_recebimentos', 'id, obra_id, data, valor, observacao'),
       todas<LinhaLancamento>('obra_materiais', 'id, obra_id, data, valor, observacao'),
     ])
     if (o.error) throw new Error('Não foi possível carregar as obras.')
-    obras = o.data.map((l) => ({ ...l, valor: Number(l.valor) }))
+    obras = o.data.map(({ previsto_diarias, previsto_material, ...l }) => ({
+      ...l,
+      valor: Number(l.valor),
+      previstoDiarias: Number(previsto_diarias),
+      previstoMaterial: Number(previsto_material),
+    }))
     diarias = d.map(diariaDe)
     recebimentos = r.map(lancamentoDe)
     materiais = m.map(lancamentoDe)
@@ -134,8 +145,8 @@ export async function salvarObra(f: ObraForm, id?: string): Promise<string> {
   if (!supabase) {
     const d = lerLocal()
     const novo = id ?? crypto.randomUUID()
-    if (id) d.obras = d.obras.map((o) => (o.id === id ? { id, ...dados } : o))
-    else d.obras.push({ id: novo, ...dados })
+    if (id) d.obras = d.obras.map((o) => (o.id === id ? { ...o, ...dados } : o))
+    else d.obras.push({ id: novo, ...dados, previstoDiarias: 0, previstoMaterial: 0 })
     gravarLocal(d)
     return novo
   }
@@ -144,6 +155,19 @@ export async function salvarObra(f: ObraForm, id?: string): Promise<string> {
     : await supabase.from('obras').insert(dados).select('id').single()
   if (error || !data) throw new Error('Não foi possível salvar a obra. Tente de novo.')
   return data.id
+}
+
+export async function salvarPrevisao(id: string, p: Previsao): Promise<void> {
+  const previstoDiarias = centavos(p.previstoDiarias)
+  const previstoMaterial = centavos(p.previstoMaterial)
+  if (!supabase) {
+    const d = lerLocal()
+    d.obras = d.obras.map((o) => (o.id === id ? { ...o, previstoDiarias, previstoMaterial } : o))
+    gravarLocal(d)
+    return
+  }
+  const { error } = await supabase.from('obras').update({ previsto_diarias: previstoDiarias, previsto_material: previstoMaterial }).eq('id', id).select('id').single()
+  if (error) throw new Error('Não foi possível salvar a previsão. Tente de novo.')
 }
 
 export async function excluirObra(id: string): Promise<void> {
